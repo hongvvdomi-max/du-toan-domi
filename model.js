@@ -278,8 +278,16 @@ function groupSnap(R, f, ids, du, dv) {
   L.forEach((q, j) => { if (mine.has(j)) return; us.push(q.u, q.u + q.w - w, q.u + q.w + GAP, q.u - w - GAP); vs.push(q.v, q.v + q.h + Q.f.rg, q.v - h - Q.f.rg); });
   const near = (x, l) => l.reduce((b, y) => Math.abs(y - x) < Math.abs(b - x) ? y : b, Infinity), a = near(u0 + du, us), b = near(v0 + dv, vs); return [Math.abs(a - u0 - du) < .18 ? a - u0 : du, Math.abs(b - v0 - dv) < .18 ? b - v0 : dv];
 }
-// Kéo một nhóm tấm đi (du, dv): hút vào hàng trước, vướng thì đi tự do. Trả về danh sách tấm đã đổi chỗ, hoặc null nếu không đặt được.
-function dragPV(R, f, ids, du, dv) { const go = (a, b) => groupOK(R, f, ids, a, b) ? ids.map(i => { const q = R.layout[f][i] = {...R.layout[f][i], u: +(R.layout[f][i].u + a).toFixed(3), v: +(R.layout[f][i].v + b).toFixed(3)}; return q; }) : null; return go(...groupSnap(R, f, ids, du, dv)) ?? go(du, dv); }
+// Phần đang chọn nằm trên mặt mái khác của cùng một mái: kéo dọc nóc thì đi theo.
+const mates = (R, f, on) => R.layout.flatMap((l, g) => { if (g === f || Math.floor(g / 4) !== Math.floor(f / 4)) return []; const ids = l.flatMap((q, i) => on.has(q.id) ? [i] : []); return ids.length ? [[g, ids]] : []; });
+// Kéo một nhóm tấm đi (du, dv): hút vào hàng trước, vướng thì đi tự do, tới mép thì dừng ở mép và trượt theo mép.
+// more: các mặt mái đi theo, chỉ chạy dọc nóc. Trả về danh sách tấm đã đổi chỗ, hoặc null nếu không đặt được.
+function dragPV(R, f, ids, du, dv, more = []) {
+  const all = [[f, ids], ...more], lim = (g, l, k, z, max) => { const q = l.map(i => R.layout[g][i]); return [R.edge - Math.min(...q.map(p => p[k])), max - R.edge - Math.max(...q.map(p => p[k] + p[z]))]; }, in2 = (x, [a, b]) => a > b ? x : Math.max(a, Math.min(b, x));
+  const go = (a, b) => all.every(([g, l], n) => groupOK(R, g, l, a, n ? 0 : b)) ? all.flatMap(([g, l], n) => l.map(i => R.layout[g][i] = {...R.layout[g][i], u: +(R.layout[g][i].u + a).toFixed(3), v: +(R.layout[g][i].v + (n ? 0 : b)).toFixed(3)})) : null;
+  const Q = fa(R, f), a = all.reduce((x, [g, l]) => in2(x, lim(g, l, 'u', 'w', fa(R, g).len)), du), b = in2(dv, lim(f, ids, 'v', 'h', Q.s)), [sa, sb] = groupSnap(R, f, ids, a, b);
+  for (const [x, y] of [groupSnap(R, f, ids, du, dv), [du, dv], [sa, sb], [a, b], [sa, 0], [0, sb]]) { const L = (x || y || !du && !dv || a !== du || b !== dv) && go(x, y); if (L) return L; } return null;
+}
 // Áp vị trí đã kéo của các bản lưu cũ, trước khi có danh sách đối tượng. Đặt hết rồi mới kiểm chồng nhau, vì hai chuỗi có thể đổi chỗ cho nhau.
 // Chuỗi mới khai báo mà bị chuỗi đã kéo chiếm chỗ thì tự tìm chỗ trống gần nhất.
 function movePanels(R, V) {
@@ -291,4 +299,4 @@ function movePanels(R, V) {
     if (b) for (const i of ids) { l[i].u += b[0]; l[i].v += b[1]; } }
   if (moved.size && bad()) R.layout = old; return R;
 }
-if (typeof module !== 'undefined') module.exports = {roofWires, zoneWires, WALLS, CATALOG, geom, frameOf, stringsOf, poleAt, devices, routes, measure, around, clampDev, hits, panelOK, groupOK, groupSnap, dragPV, movePanels, panelSig, pvKey, pathLen, wayStart, wayMove, wayRoof, wayKeys, WAYS};
+if (typeof module !== 'undefined') module.exports = {roofWires, zoneWires, WALLS, CATALOG, geom, frameOf, stringsOf, poleAt, devices, routes, measure, around, clampDev, hits, panelOK, groupOK, groupSnap, mates, dragPV, movePanels, panelSig, pvKey, pathLen, wayStart, wayMove, wayRoof, wayKeys, WAYS};

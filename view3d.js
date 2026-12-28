@@ -322,7 +322,7 @@ function View3D(stage, on) {
   const keepUndo = () => on.mark?.();
   let drag = null, down = null;
   const place3 = (q, n) => { const c = clampDev({...q, ...n}, G), t = {...q, ...n, ...c}; if (hits(t, D)) return false; (V.pos ??= {})[q.id] = saveWall(G, t); return true; };
-  const placePV = (f, du, dv) => { const L = dragPV(R, f, group3(f), du, dv); if (L) on.put?.(L); return !!L; };
+  const placePV = (f, du, dv) => { const L = dragPV(R, f, group3(f), du, dv, mates(R, f, sel.pvs)); if (L) on.put?.(L); return !!L; };
   // Kéo ở đâu cũng là xoay. Chỉ khi một thiết bị hoặc tấm pin đã được chọn, kéo đúng vào nó mới dời.
   const same = h => h && sel && (sel.dev ? h.dev === sel.dev : sel.pvs ? h.pv && sel.pvs.has(R.layout[h.pv[0]][h.pv[1]].id) : sel.rail != null ? h.rail != null : sel.ob != null ? h.ob === sel.ob : sel.route ? WAYS[sel.route] && h.route === sel.route : sel.zone ? (h.zone ?? (h.pv && R.zs?.[Math.floor(h.pv[0] / ZF)]?.id)) === sel.zone : false);
   // Mặt đứng gần điểm bấm nhất, và mặt phẳng ngang ở cao độ z: để dời tuyến cáp và dời bản đồ.
@@ -365,7 +365,7 @@ function View3D(stage, on) {
   canvas.addEventListener('keydown', e => {
     const a = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]}[e.key]; if (e.ctrlKey || e.metaKey) return; if (!a && !'+=-'.includes(e.key)) return; e.preventDefault(); if (!a) return zoom(e.key === '-' ? 1.2 : 1 / 1.2);
     if (sel?.route && WAYS[sel.route]) { keepUndo(); V.way = {...V.way, ...wayMove(sel.route, wayStart(R, V, D, T), a[0] * .1, a[1] * .1, sel.route === 'pe')}; V.use = true; relayout(true); return on.moved?.(); }
-    if (sel?.dev || sel?.pvs?.size) { keepUndo(); const q = sel.dev && D.find(x => x.id === sel.dev), F = R.layout.map((_, f) => f).filter(f => group3(f).length), k = e.shiftKey ? .01 : .1, done = q ? place3(q, {u: q.u + a[0] * k, z: q.z + a[1] * k}) : F.length === 1 && groupOK(R, F[0], group3(F[0]), a[0] * k, a[1] * k) && placeRaw(F[0], a[0] * k, a[1] * k); if (!done) return on.unmark?.(); V.use = true; if (!q) panels(); relayout(true); return on.moved?.(); }
+    if (sel?.dev || sel?.pvs?.size) { keepUndo(); const q = sel.dev && D.find(x => x.id === sel.dev), F = R.layout.map((_, f) => f).filter(f => group3(f).length), k = e.shiftKey ? .01 : .1, done = q ? place3(q, {u: q.u + a[0] * k, z: q.z + a[1] * k}) : F.length && (F.length === 1 || !a[1]) && F.every(f => groupOK(R, f, group3(f), a[0] * k, a[1] * k)) && F.every(f => placeRaw(f, a[0] * k, a[1] * k)); if (!done) return on.unmark?.(); V.use = true; if (!q) panels(); relayout(true); return on.moved?.(); }
     const d = cam.position.clone().sub(ctl.target), s = new T3.Spherical().setFromVector3(V3(d.x, d.z, -d.y)); s.theta += a[0] * .15; s.phi = Math.max(.02, Math.min(Math.PI - .02, s.phi - a[1] * .12)); const n = V3().setFromSpherical(s); cam.position.copy(ctl.target).add(V3(n.x, -n.z, n.y)); ctl.update(); draw();
   });
   // Lăn chuột thì phóng về phía con trỏ, giống SketchUp.

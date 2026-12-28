@@ -12,7 +12,7 @@ Phần mềm nội bộ tính hệ điện mặt trời mái nhà: dự toán, h
    - **Nhà kết hợp**: nhà có nhiều loại mái thì khai từng Zone, mỗi Zone là một khối chữ nhật có một mái (tôn, ngói, bằng, khung thép). Zone đứng kề nhau hoặc chồng lên mái bằng của Zone khác, kéo trên bản đồ hoặc 3D để dời, cạnh tự hút vào nhau. Dây của mọi Zone về một khu inverter, phụ kiện tính theo từng loại mái.
    - Đi dây: bảng tính chọn dây và bảo vệ theo bộ IEC 60364, tương ứng TCVN 7447.
    - Hệ thống luôn tự bố trí trước. Kéo hoặc sửa chỗ nào thì mặt bằng được giữ lại, bấm **Về tự bố trí** để bỏ phần chỉnh tay.
-   - Chọn trực tiếp trên bản đồ hoặc 3D theo Tấm, Chuỗi, Nhóm. Ctrl và bấm để chọn thêm, Shift và kéo để quét chọn. Delete xóa, R xoay 90°, Ctrl + D sao chép, Ctrl + Z hoàn tác, Ctrl + Y làm lại, phím mũi tên dời 10 cm.
+   - Chọn trực tiếp trên bản đồ hoặc 3D theo Tấm, Chuỗi, Cụm (mọi tấm trên một mặt mái), Nhóm. Ctrl và bấm để chọn thêm, Shift và kéo để quét chọn. Delete xóa, R xoay 90°, Ctrl + D sao chép, Ctrl + Z hoàn tác, Ctrl + Y làm lại, phím mũi tên dời 10 cm.
    - Bấm chọn món nào thì món đó sáng viền cam, kéo để dời: tấm pin, thiết bị, tủ, máng, mọi dây, rail, vật cản, công tơ, trụ điện. Dây DC kéo trên mái thì chỉ đoạn trên mái chạy, kéo trên tường thì chỉ đoạn trên tường chạy. Dây luôn dính hai đầu vào thiết bị, trụ điện đi theo công tơ và luôn đứng ngoài nhà.
    - Nút **Đo**: bấm hai điểm để đo, số đo bằng mm, đổi sang m được. Con trỏ bắt dính vào góc mái, góc tấm pin, góc tủ.
    - Bố trí tự động theo số tấm, công suất hoặc tối đa mái, xem trước rồi mới áp dụng. Nhóm chứa chuỗi, tấm lẻ và inverter.
