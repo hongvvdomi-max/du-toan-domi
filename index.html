@@ -1,13 +1,14 @@
 <!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8">
 <title>Dự toán Domi Solar</title>
-<meta name="claude:search" content="Phần mềm nội bộ Domi Solar: dự toán điện mặt trời theo giá net và hệ số, hiệu quả 20 năm, thiết kế 3D, xuất bản vẽ PDF, Excel chào giá và Excel nội bộ, lưu danh sách công trình ra Google Sheet.">
+<meta name="claude:search" content="Phần mềm nội bộ Domi Solar: dự toán điện mặt trời theo giá net và hệ số, hiệu quả 20 năm, thiết kế 3D trên ảnh vệ tinh, tính dây và bảo vệ, xuất bản vẽ PDF, Excel, theo dõi công trình trong một danh sách chung.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="app.css"></head><body>
 <header><div class="wrap top">
   <a class="logo" href="https://www.domisolar.com/"><img src="logo.webp" alt="DOMI Solar" width="104" height="52"></a>
   <nav role="tablist" aria-label="Các bước">
+    <button role="tab" data-tab="cong-trinh" id="tab-cong-trinh" aria-controls="s-cong-trinh">Công trình</button>
     <button role="tab" data-tab="du-toan" id="tab-du-toan" aria-controls="s-du-toan">Dự toán</button>
     <button role="tab" data-tab="hieu-qua" id="tab-hieu-qua" aria-controls="s-hieu-qua">Hiệu quả</button>
     <button role="tab" data-tab="thiet-ke" id="tab-thiet-ke" aria-controls="s-thiet-ke">Thiết kế</button>
@@ -16,6 +17,12 @@
 </div>
 <div class="wrap job"><button type="button" class="who" id="open-job"></button><button type="button" class="link" id="job-new">Khách mới</button></div></header>
 <main>
+<section id="s-cong-trinh" role="tabpanel" aria-labelledby="tab-cong-trinh" hidden>
+  <div class="wrap jhead"><div><h1>Công trình</h1><p id="j-sum"></p></div><div class="acts"><button type="button" class="cta" data-new="1">Khách mới</button><button type="button" class="ghost" data-jx="load">Nạp phiếu đầu bài</button><button type="button" class="ghost" id="j-sync" data-jx="sync">Đồng bộ Google Sheet</button><div class="pop"><button type="button" class="ghost" id="j-more" aria-expanded="false" aria-controls="j-menu">Thêm</button><div class="menu" id="j-menu" hidden><button type="button" data-jx="blank">Lấy mẫu phiếu đầu bài trống</button><button type="button" data-jx="xlsx">Xuất danh sách ra Excel</button><button type="button" data-jx="save">Sao lưu ra file</button><button type="button" data-jx="restore">Nạp file sao lưu</button><button type="button" data-jx="bin">Thùng rác</button></div></div></div></div>
+  <div class="wrap jfind"><div class="chips" id="j-chips" role="group" aria-label="Lọc theo trạng thái"></div><label for="j-q" class="sr">Tìm công trình</label><input id="j-q" type="search" placeholder="Tìm tên, số điện thoại, địa chỉ" autocomplete="off"></div>
+  <div class="wrap" id="j-list"></div>
+  <datalist id="j-src"></datalist>
+</section>
 <section id="s-du-toan" role="tabpanel" aria-labelledby="tab-du-toan">
   <div class="wrap two">
     <form class="form" id="f1">
@@ -88,6 +95,13 @@
         </div>
         <div class="v3-side"><div id="v3-sel" aria-live="polite"></div></div>
       </div>
+      <div id="map" hidden>
+        <div class="bd-top"><label for="m-link">Link Google Maps hoặc tọa độ<span class="inp"><input id="m-link" autocomplete="off" placeholder="Dán link vào đây"></span></label><a class="ghost" id="m-open" target="_blank" rel="noopener">Mở ảnh vệ tinh</a></div>
+        <div id="m-msg" role="status"></div>
+        <div class="bd-tools" id="m-tools"></div>
+        <div class="bd-stage" id="m-stage" tabindex="0" aria-label="Bản đồ mái nhà"><iframe title="Google Maps" hidden referrerpolicy="no-referrer-when-downgrade"></iframe><svg role="img" aria-label="Mái nhà và tấm pin trên ảnh vệ tinh"></svg><p class="bd-tip" hidden></p></div>
+        <div id="m-sel"></div>
+      </div>
       <div id="paper" hidden><div class="pager" id="pager"></div><div class="sheet" id="sheet"></div></div>
       <p class="note bad" id="no-roof" hidden>Mái chưa đặt được tấm nào. Kiểm tra lại diện tích, chiều dài mái và khoảng chừa mép.</p>
     </div>
@@ -96,9 +110,10 @@
 </main>
 <footer><div class="wrap"><p><b>DOMI SOLAR</b><br>431 Tô Hiến Thành, Phường Diên Hồng, TP. Hồ Chí Minh</p><p>Hotline 0917 636 338<br>domisolarvn@gmail.com</p><p>Thiết kế cơ sở. Con số cuối cùng chốt sau khảo sát thực địa.</p></div></footer>
 <dialog id="norm" class="dlg"><form method="dialog" id="norm-f"></form></dialog>
-<dialog id="jobs" class="dlg"><form method="dialog" id="jobs-f"></form></dialog>
-<input type="file" id="file-in" accept=".json" hidden>
-<div id="mini"><div class="wrap"><div class="mn" id="mini-n"></div><p id="out-msg" role="status" hidden></p><button type="button" class="ghost" id="job-save">Lưu công trình</button><div class="pop"><button type="button" class="cta" id="out-btn" aria-expanded="false" aria-controls="out-list">Xuất file</button><div id="out-list" hidden><button type="button" data-out="pdf">Bản vẽ PDF</button><button type="button" data-out="xlsx">Excel gửi khách</button><button type="button" data-out="goc">Excel nội bộ, có hệ số</button><button type="button" data-out="note">PDF gộp cho Domi Note</button></div></div></div></div>
+<dialog id="newj" class="dlg"><form method="dialog" id="newj-f"></form></dialog>
+<input type="file" id="file-in" accept=".json,.xlsx" hidden><input type="file" id="img-in" accept="image/*" hidden>
+<div id="mini"><div class="wrap"><div class="mn" id="mini-n"></div><button type="button" class="ghost" id="job-save">Lưu công trình</button><div class="pop"><button type="button" class="cta" id="out-btn" aria-expanded="false" aria-controls="out-list">Xuất file</button><div class="menu" id="out-list" hidden><button type="button" data-out="pdf">Bản vẽ PDF</button><button type="button" data-out="xlsx">Excel gửi khách</button><button type="button" data-out="goc">Excel nội bộ, có hệ số<small>Có giá net, không gửi khách</small></button><button type="button" data-out="dau">Phiếu đầu bài Excel<small>Sửa tay rồi nạp lại được</small></button><button type="button" data-out="note">PDF gộp cho Domi Note<small>Mở trong Domi Note, mục Downloads</small></button></div></div></div></div>
+<p id="out-msg" role="status" hidden></p>
 <div id="tip" hidden></div>
-<script src="calc.js"></script><script src="gia-net.js"></script><script src="draw.js"></script><script src="model.js"></script><script src="view3d.js"></script><script src="export.js"></script><script src="cong-trinh.js"></script><script src="app.js"></script>
+<script src="dien.js"></script><script src="calc.js"></script><script src="gia-net.js"></script><script src="draw.js"></script><script src="model.js"></script><script src="ban-do.js"></script><script src="view3d.js"></script><script src="export.js"></script><script src="cong-trinh.js"></script><script src="dau-bai.js"></script><script src="app.js"></script>
 </body></html>

@@ -1,6 +1,7 @@
 // Phần tính toán. Không đụng tới giao diện, chạy được cả trong trình duyệt lẫn node.
 // Đơn vị tiền: đồng. Giá trong mã này là giá bán tạm. Giá net và hệ số nằm ở file gia-net.js riêng, không đưa lên kho công khai.
 'use strict';
+if (typeof module !== 'undefined') Object.assign(globalThis, require('./dien.js'));
 // PVout EVN 2026, kWh mỗi kWp theo tháng 1 đến 12 (lấy từ bộ tính đang chạy trên domisolar.com).
 const PVOUT = {
   "Tuyên Quang": [49, 37, 52, 68, 108, 109, 120, 112, 107, 93, 80, 63],
@@ -212,8 +213,8 @@ function estimate(o, n) {
   const own = o.strs?.length ? o.strs.reduce((t, q) => t + q.r * q.c, 0) : 0, panels = own || (n != null ? Math.max(2, Math.ceil(n / 2) * 2) : suggested), kwp = panels * kw, g = gear(o, kwp, panels, own ? o.strs.length : 1); o = {...o, batt: g.batt, bess: g.bess};
   const perStr = strMax(o.panel, phase, g.vmax), strings = own ? o.strs.length : splitStr(panels, perStr, g.units, g.maxStr).m;
   const b = panels ? bom({...o, ...g, n: panels, kwp, phase, strings, dPV: STD, dGrid: STD, dBack: STD, dCT: STD, pe: true, steel: undefined}) : {total: 0, quote: [], items: []};
-  const cost = b.total, r = year(o, kwp), fit = o.area ? fitFace(o.len, o.area / o.faces / o.len, o.panel, o.roofT, o.dir, o.edge) : null;
-  return {suggested, panels, n: panels, kwp, phase, cost, y1, strings, bn: b.bn, ...g, ac: g.kw * g.units, quote: b.quote, items: b.items, cap: fit ? fit.max * o.faces : Infinity, need: panels * o.panel.a * o.panel.b / ROOFS[o.roofT].use, ...r, ...cash(o, r, cost)};
+  const cost = b.total, r = year(o, kwp), cap = o.area ? roofCap(o.len, o.area / o.faces / o.len, o.panel, o.roofT, o.dir, o.edge, o.faces, o.obs) : Infinity;
+  return {suggested, panels, n: panels, kwp, phase, cost, y1, strings, bn: b.bn, ...g, ac: g.kw * g.units, quote: b.quote, items: b.items, cap, need: panels * o.panel.a * o.panel.b / ROOFS[o.roofT].use, ...r, ...cash(o, r, cost)};
 }
 // Pin lưu trữ nên lắp bao nhiêu: đủ chứa phần điện dư ban ngày mà ban đêm còn dùng hết, chia cho phần dùng được của pin.
 function battAdvice(o, kwp) {
@@ -261,17 +262,6 @@ function place(L, s, f, n) {           // cả cụm nằm giữa mặt mái, đ
   }
   return out;
 }
-const CBS = [16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 320, 400, 500, 630];
-// Dòng cho phép của dây đồng bọc PVC đi trong ống, cách B1, IEC 60364-5-52 (2 dây và 3 dây mang tải).
-const AMP = [[4, 32, 28], [6, 41, 36], [10, 57, 50], [16, 76, 68], [25, 101, 89], [35, 125, 110], [50, 151, 134], [70, 192, 171], [95, 232, 207], [120, 269, 239]];
-function acCable(kw, phase, L, minS) {
-  const I = kw * 1000 / (phase === 3 ? Math.sqrt(3) * 400 : 230), cb = CBS.find(x => x >= 1.25 * I) ?? 630;
-  for (let runs = 1; runs <= 6; runs++) for (const [s, a2, a3] of AMP) {
-    const drop = (phase === 3 ? Math.sqrt(3) : 2) * I / runs * L * 0.0225 / s / (phase === 3 ? 400 : 230) * 100;
-    if (s >= minS && runs * (phase === 3 ? a3 : a2) >= cb && drop <= 1.5) return {I, cb, s, runs, drop};
-  }
-  return {I, cb, s: 120, runs: 6, drop: NaN};
-}
 const up = Math.ceil, more = x => up(x * 1.1 - 1e-9), r100 = x => x < 1e6 ? Math.round(x / 100) * 100 : Math.round(x / 1e3) * 1e3;
 const strMax = (p, phase, v) => Math.floor(Math.min(v ?? (phase === 1 ? 500 : 950), phase === 1 ? 600 : 950) / (p.voc * 1.06));
 // Ít máy nhất, rồi nhỏ nhất, miễn đủ công suất và đủ chỗ cắm chuỗi pin.
@@ -303,8 +293,9 @@ function railCount(n, p, L, f) {
 // d.B là sổ giá, xem priceOf. Mọi dòng đều có j (hệ số), k (giá net) và price = j × k.
 function bom(d) {
   const N = d.N, p = d.panel, ac = d.kw * d.units, vn = x => String(+x.toFixed(2)).replace('.', ','), mm = x => String(Math.round(x * 1000)).replace(/(?=\d{3}$)/, '.');
-  const grid = acCable(ac, d.phase, d.dGrid, 10), back = d.batt ? acCable(ac, d.phase, d.dBack, 10) : null, run = d.phase === 3 ? 4 : d.pe ? 2 : 3, peS = [10, 16, 25, 35, 50, 70, 95, 120].find(x => x >= Math.max(10, Math.min(grid.s, 16), grid.s / 2)) ?? 120;
-  const mx = (L, t = 1) => ({qty: more(L) * t, fx: `ROUNDUP(ROUND(${+L}*1.1,4),0)${t > 1 ? '*' + t : ''}`}), dcL = mx(d.dPV, d.strings), gm = mx(d.dGrid, grid.runs), bm = back ? mx(d.dBack, back.runs) : {qty: 0}, pvcRun = up(d.strings / 3), pvc = mx(d.dPV, pvcRun), dcM = dcL.qty, pem = d.pe ? more(d.dGrid) + (back ? more(d.dBack) : 0) : 0;
+  const ng = d.batt ? 2 : 1, grid = acCable(ac, d.phase, d.dGrid, 10, d.el, ng, d.hybrid && d.batt ? (d.el?.byp ?? 0) * d.units : 0), back = d.batt ? acCable(ac, d.phase, d.dBack, 10, d.el, ng) : null, run = d.phase === 3 ? 4 : d.pe ? 2 : 3, peS = peSize(grid), peB = back ? peSize(back) : 0;
+  const tubeG = conduit(grid, run, d.pe ? peS : 0), tubeB = back ? conduit(back, run, d.pe ? peB : 0) : null, per = Math.max(1, Math.ceil(d.n / Math.max(1, d.strings))), dcw = dcCable(p, per, d.dPV, d.strings), dcS = dcw.s, batw = d.batt ? batCable(d.kw, d.bess) : null;
+  const mx = (L, t = 1) => ({qty: more(L) * t, fx: `ROUNDUP(ROUND(${+L}*1.1,4),0)${t > 1 ? '*' + t : ''}`}), dcL = mx(d.dPV, d.strings), gm = mx(d.dGrid, grid.runs), bm = back ? mx(d.dBack, back.runs) : {qty: 0}, pvcRun = up(d.strings / (dcS > 4 ? 2 : 3)), pvc = mx(d.dPV, pvcRun), dcM = dcL.qty, pem = d.pe ? more(d.dGrid) + (back ? more(d.dBack) : 0) : 0;
   const steel = d.roofT === 'khung' ? up((d.steel ?? d.n * p.a * p.b / ROOFS.khung.use) * 10) / 10 : 0, sz = (r, s = r.s) => `${r.runs > 1 ? r.runs + ' tuyến × ' : ''}${run} × ${s} mm²`, RC = railCount(d.n, p, d.layout, d.f), bn = d.batt ? battUnits(d) : 0, hy = d.batt > 0, sg = (hy ? 6 : 3) * d.units, sb = 2 * d.units;
   const items = [];
   // m: hệ số quy đổi từ đơn vị trong sổ giá ra đơn vị của dòng (ví dụ đ/Wp ra đ/tấm).
@@ -317,14 +308,15 @@ function bom(d) {
   if (steel) it('frame', 'steel', 'Khung thép hộp mạ kẽm, gia công hàn lắp', 'm²', steel, N.steel, 'Theo diện tích khung, chưa bóc theo cây thép');
   const foot = {ton: ['foot_ton', 'Chân L và kẹp sóng tôn', RC.feet, 45e3, 'Mỗi 1,5 m rail một chân'], ngoi: ['hook', 'Bộ móc mái ngói inox kèm vít', {qty: d.n * 4, fx: '{pv}*4'}, 130e3, '4 móc/tấm, chờ đo bước mè'], bt: ['foot_bt', 'Chân đỡ và bu lông nở', RC.feet, 70e3, 'Mỗi 1,5 m rail một chân'], khung: ['patU', 'Pat U inox 304 kẹp rail vào hộp thép', RC.feet, 33600, 'Mỗi 1,5 m rail một pat']}[d.roofT];
   split('frame', N['fr_' + d.roofT] * d.n, [['rail', 'Rail nhôm', 'cây 4,2 m', RC.sticks, 455700, `2 rail/tấm, tổng ${vn(RC.m)} m`], [foot[0], foot[1], 'bộ', foot[2], foot[3], foot[4]], ['mid', 'Kẹp giữa trên rail 30 mm', 'bộ', {qty: Math.max(0, d.n - RC.runs) * 2, fx: `MAX({pv}-${RC.runs},0)*2`}, 12e3, `${RC.runs} dãy, 2 kẹp/khe`], ['end', 'Kẹp biên trên rail 30 mm', 'bộ', {qty: RC.runs * 4, fx: `${RC.runs}*4`}, 12e3, '4 kẹp/dãy'], ['frx', 'Phụ kiện khung, neo và chống thấm', 'gói', 1, 1.5e6 + 60e3 * d.n, '']]);
-  it('tube', 'hdpe', 'Ống xoắn HDPE 40/30', 'm', {qty: gm.qty + bm.qty, fx: gm.fx + (back ? '+' + bm.fx : '')}, N.tube * .5, hy ? 'Tuyến GRID và Backup' : 'Tuyến GRID');
+  { const h = (id, t, q, note) => it('tube', id, `Ống xoắn HDPE ${t.od}/${t.id}`, 'm', q, N.tube * .5 * t.id / 30, note + (t.od > 40 ? ', giá quy đổi theo cỡ ống' : ''), t.id / 30, 'hdpe');
+    if (!back || tubeG.od === tubeB.od) h('hdpe', tubeG, {qty: gm.qty + bm.qty, fx: gm.fx + (back ? '+' + bm.fx : '')}, hy ? 'Tuyến GRID và Backup' : 'Tuyến GRID'); else { h('hdpe', tubeG, gm, 'Tuyến GRID'); h('hdpeb', tubeB, bm, 'Tuyến Backup'); } }
   split('tube', N.tray, [['tray50', 'Máng cáp 50 × 50 mm', 'm', 1 + 2 * d.units, 48e3, 'Máng ngang dưới tủ và inverter'], ['lid', 'Nắp máng W50', 'm', {qty: 1 + 2 * d.units, fx: '{tray50}'}, 19800, 'Theo chiều dài máng'], ['flex25', 'Ruột gà bọc nhựa, cỡ 25', 'm', {qty: sg / 2, fx: `${sg}*0.5`}, 30960, `${sg} đoạn dưới thiết bị`], ['con25', 'Đầu nối ruột gà ID 25', 'cái', {qty: sg * 2, fx: `${sg}*2`}, 35760, '2 đầu/đoạn'], ['flex40', 'Ruột gà bọc nhựa, cỡ 40', 'm', sb, 54e3, `${sb} đoạn dưới thiết bị`], ['con38', 'Đầu nối ruột gà ID 38', 'cái', {qty: sb * 2, fx: `${sb}*2`}, 71520, '2 đầu/đoạn'], ['rtx', 'Phụ kiện tuyến và vật tư phụ', 'gói', 1, 9e5, 'Vít, kẹp, đầu ống, đầu cốt, nhãn']]);
-  it('tube', 'pvc', 'Ống PVC D25 cho dây DC', 'm', pvc, N.tube * 2 / 3, `${pvcRun} ống, mỗi ống tối đa 3 chuỗi`); it('tube', 'pvcj', 'Nối thẳng PVC D25', 'cái', {qty: Math.max(1, up(pvc.qty / 2) - pvcRun), fx: `MAX(ROUNDUP({pvc}/2,0)-${pvcRun},1)`}, N.tube * 2 / 3, 'Ống cây 2 m');
-  it('dc', 'dcp', 'Cáp DC 4 mm² cực dương', 'm', dcL, N.dc, `${d.strings} chuỗi`); it('dc', 'dcn', 'Cáp DC 4 mm² cực âm', 'm', dcL, N.dc, `${d.strings} chuỗi`); it('dc', 'mc4', 'Đầu nối DC đồng bộ', 'cặp', {qty: d.strings * 2, fx: `${d.strings}*2`}, 25e3, '2 cặp/chuỗi'); if (hy) it('dc', 'batw', 'Dây lực pin lưu trữ ±', 'm', {qty: 2 * bn, fx: `${bn}*2`}, N.batw / 2, '2 cực, tạm tính 50 mm²');
-  const pc = peS === 10 ? '' : 'Quy đổi từ dây 10 mm²', cv = s => s === 10 && run === 4 ? '' : ', giá quy đổi theo tiết diện';
+  it('tube', 'pvc', 'Ống PVC D25 cho dây DC', 'm', pvc, N.tube * 2 / 3, `${pvcRun} ống, mỗi ống tối đa ${dcS > 4 ? 2 : 3} chuỗi`); it('tube', 'pvcj', 'Nối thẳng PVC D25', 'cái', {qty: Math.max(1, up(pvc.qty / 2) - pvcRun), fx: `MAX(ROUNDUP({pvc}/2,0)-${pvcRun},1)`}, N.tube * 2 / 3, 'Ống cây 2 m');
+  { const nt = `${d.strings} chuỗi${dcS > 4 ? ', giá quy đổi từ 4 mm²' : ''}`; it('dc', 'dcp', `Cáp DC ${dcS} mm² cực dương`, 'm', dcL, N.dc * dcS / 4, nt, dcS / 4); it('dc', 'dcn', `Cáp DC ${dcS} mm² cực âm`, 'm', dcL, N.dc * dcS / 4, nt, dcS / 4); } it('dc', 'mc4', 'Đầu nối DC đồng bộ', 'cặp', {qty: d.strings * 2, fx: `${d.strings}*2`}, 25e3, '2 cặp/chuỗi'); if (hy) it('dc', 'batw', 'Dây lực pin lưu trữ ±', 'm', {qty: 2 * bn, fx: `${bn}*2`}, N.batw / 2, batw.hv ? '2 cực, theo bộ cáp của hãng' : `2 cực, ${batw.runs > 1 ? batw.runs + ' sợi × ' : ''}${batw.s} mm² mỗi cực, tạm tính`);
+  const cv = s => s === 10 && run === 4 ? '' : ', giá quy đổi theo tiết diện';
   it('ac', 'grid', `GRID ${sz(grid)}`, 'm', gm, N.ac / 10 * run * grid.s, 'Tủ tổng đến DB Solar', run * grid.s); if (d.pe) it('ac', 'gpe', `GRID PE 1 × ${peS} mm²`, 'm', mx(d.dGrid), N.pe / 10 * peS, 'PE riêng tuyến GRID', peS);
-  if (back) { it('ac', 'back', `Backup ${sz(back)}`, 'm', bm, N.ac / 10 * run * back.s, 'DB Solar đến tủ ưu tiên', run * back.s); if (d.pe) it('ac', 'bpe', `Backup PE 1 × ${peS} mm²`, 'm', mx(d.dBack), N.pe / 10 * peS, 'PE riêng tuyến Backup', peS); }
-  { const s = acCable(d.kw, d.phase, 2, 10).s, L = (hy ? 4 : 2) * d.units; it('ac', 'acm', `Cáp ${run} × ${s} mm² từ DB đến máy`, 'm', {qty: L, fx: `${hy ? 4 : 2}*${d.units}`}, N.ac / 10 * run * s, hy ? 'GRID và Backup qua máng' : 'GRID qua máng', run * s); if (d.pe) it('ac', 'acmpe', 'PE 10 mm² từ DB đến máy', 'm', {qty: L, fx: '{acm}'}, N.pe, 'PE đi kèm cáp AC', 10); }
+  if (back) { it('ac', 'back', `Backup ${sz(back)}`, 'm', bm, N.ac / 10 * run * back.s, 'DB Solar đến tủ ưu tiên', run * back.s); if (d.pe) it('ac', 'bpe', `Backup PE 1 × ${peB} mm²`, 'm', mx(d.dBack), N.pe / 10 * peB, 'PE riêng tuyến Backup', peB); }
+  { const s = acCable(d.kw, d.phase, 2, 10, {...d.el, meth: 'C'}, ng).s, L = (hy ? 4 : 2) * d.units; it('ac', 'acm', `Cáp ${run} × ${s} mm² từ DB đến máy`, 'm', {qty: L, fx: `${hy ? 4 : 2}*${d.units}`}, N.ac / 10 * run * s, hy ? 'GRID và Backup qua máng' : 'GRID qua máng', run * s); if (d.pe) it('ac', 'acmpe', 'PE 10 mm² từ DB đến máy', 'm', {qty: L, fx: '{acm}'}, N.pe, 'PE đi kèm cáp AC', 10); }
   it('ac', 'ct', 'Dây truyền thông đo đếm', 'm', mx(d.dCT), N.ct, 'Cáp CT, đi ống riêng');
   it('db', 'db', `Tủ DB Solar ${d.hybrid ? 'hybrid ' : ''}${d.phase} pha ${vn(ac)} kW`, 'bộ', 1, d.phase === 1 ? N.db1 : N.db3 + Math.max(0, ac - 12) * 250e3, `CB ngõ ra ${grid.cb} A, chờ chốt bảo vệ`, 1, `db${d.phase}_${ac <= 15 ? 15 : Math.ceil(ac / 30) * 30}`); if (hy) it('db', 'prio', 'Tủ ưu tiên', 'bộ', 1, N.prio); it('db', 'meas', hy ? `Đo đếm ${d.phase} pha và kết nối BMS` : `Đo đếm ${d.phase} pha`, 'bộ', 1, N.meas, 'Kiểm tra CT và meter đi kèm máy');
   const cv6 = d.layout ? up(d.faces * d.s + RC.runs * .3 + 3) : up(Math.sqrt(d.n * p.a * p.b) * 1.4 + 4);
@@ -335,14 +327,14 @@ function bom(d) {
   const hd = gm.qty + bm.qty, T = {
     panel: [p.brand, `Kích thước ${mm(p.a)} × ${mm(p.b)} × 30 mm.`], inv: [d.inv.brand, d.hybrid ? 'Có ngõ ra dự phòng.' : 'Hòa lưới, không dự phòng.'], bess: [d.bess?.brand, 'Cấp điện cho nhóm tải ưu tiên.'],
     frame: ['Thép mạ kẽm, nhôm', ROOFS[d.roofT].name + '. Hai rail mỗi tấm, kẹp, chân đỡ.' + (steel ? ` Khung sắt ${vn(steel)} m².` : ''), 'Khung và phụ kiện lắp pin'], tube: ['Sino hoặc tương đương', `Ống DC ${pvc.qty} m, ống HDPE ${hd} m, máng và phụ kiện.`, 'Ống luồn và máng điện'],
-    dc: ['Leader, Sunkean', `${dcM * 2} m cáp 4 mm², ${d.strings * 2} cặp đầu nối.${hy ? ' Có dây lực pin lưu trữ.' : ''}`, 'Cáp DC và đầu nối'],
+    dc: ['Leader, Sunkean', `${dcM * 2} m cáp ${dcS} mm², ${d.strings * 2} cặp đầu nối.${hy ? ' Có dây lực pin lưu trữ.' : ''}`, 'Cáp DC và đầu nối'],
     ac: ['Cadivi hoặc tương đương', `GRID ${sz(grid)}, ${gm.qty} m.${back ? ` Backup ${sz(back)}, ${bm.qty} m.` : ''}${d.pe ? ` PE ${pem} m.` : ''} Cáp CT ${more(d.dCT)} m.`, 'Cáp AC và tín hiệu'],
     db: ['Theo cấu hình', `CB ngõ ra ${grid.cb} A, bảo vệ DC, chống sét, đo đếm.`, hy ? 'Tủ DB Solar và tủ ưu tiên' : 'Tủ DB Solar'], pe: ['Theo thiết kế', 'Dây liên kết khung, lá tiếp địa, cọc, hộp kiểm tra, đo điện trở.', 'Tiếp địa và liên kết đẳng thế'],
     work: ['DOMI Solar', 'Lắp tấm, đấu nối, chạy thử. Tính theo công suất DC.', 'Thiết kế và thi công điện'], ship: ['DOMI Solar', 'Giao tại công trình, đưa thiết bị lên mái.', 'Vận chuyển và nâng hạ'], stand: ['DOMI Solar', 'Đỡ inverter, tủ điện và pin lưu trữ.'], other: ['DOMI Solar', ''],
   };
   const quote = Object.keys(T).flatMap(id => { const L = items.filter(i => i.g === id); if (!L.length) return []; const one = L.length === 1, base = one ? L[0].price : L.reduce((t, i) => t + Math.round(i.qty * i.price), 0), own = d.prices?.[id], price = own ?? base, qty = one ? L[0].qty : 1;
     return [{id, name: T[id][2] ?? L[0].name, note: T[id][1], brand: T[id][0], unit: one ? L[0].unit : 'hệ', qty, base, price, own: own != null && own !== base, sum: Math.round(price * qty)}]; });
-  return {items, quote, total: quote.reduce((t, q) => t + q.sum, 0), grid, back, run, peS, RC, bn, cab: {dc: dcM * 2, grid: gm.qty, back: bm.qty, pe: pem, ct: more(d.dCT)}};
+  return {items, quote, total: quote.reduce((t, q) => t + q.sum, 0), grid, back, run, peS, peB, tubeG, tubeB, dcw, batw, RC, bn, cab: {dc: dcM * 2, grid: gm.qty, back: bm.qty, pe: pem, ct: more(d.dCT)}};
 }
 const VNk = x => String(+x.toFixed(3)).replace('.', ',');
 const battUnits = d => d.bess ? Math.max(1, Math.round(d.batt / d.bess.kwh)) : 0;
@@ -355,6 +347,27 @@ function gear(d, kwp, n = 0, faces = 1) {
   const batt = bess ? +((BESS[d.bessm] && d.nb || Math.max(1, Math.round(d.batt / bess.kwh))) * bess.kwh).toFixed(3) : 0, own = fam.kw.includes(+d.kw), auto = pickInv(kwp, fam, n, d.panel, faces), kw = own ? +d.kw : auto.kw, units = own ? d.units || 1 : auto.units, ns = at(fam.ns, kw);
   return {batt, bess, hybrid: !!fam.hy, kw, units, auto, vmax: at(fam.v, kw) ?? null, maxStr: ns ? ns * units : Infinity, ownKw: own, inv: {fam: key, auto: !ok, brand: fam.brand, name: `${fam.brand} ${fam.m(kw)}`, model: fam.m(kw), w3: at(fam.w3, kw), hv: fam.hv, dim0: at(fam.dim0, kw), kg: at(fam.kg, kw), eff: at(fam.eff, kw), ip: at(fam.ip, kw), bh: fam.bh, ns}};
 }
+// Vật cản trên mái (bồn nước, giếng trời, tum...): {f mặt mái, u, v góc dưới trái, w ngang, d theo dốc, h cao}. Tấm pin cách vật cản 0,3 m.
+const OBS_GAP = .3, overObs = (q, obs, f, gap = OBS_GAP) => (obs ?? []).some(o => (o.f || 0) === f && q.u < o.u + o.w + gap - 1e-6 && o.u - gap < q.u + q.w - 1e-6 && q.v < o.v + o.d + gap - 1e-6 && o.v - gap < q.v + q.h - 1e-6);
+// Các ô còn đặt được tấm khi mái có vật cản: dịch lưới từng chút, lấy cách được nhiều tấm nhất.
+const cellMem = new Map();
+function freeCells(L, s, f, edge, obs, k) {
+  const O = (obs ?? []).filter(o => (o.f || 0) === k); if (!O.length) return null; const key = JSON.stringify([L, s, f.w, f.h, f.rg, edge, O]); if (cellMem.has(key)) return cellMem.get(key);
+  const pu = f.w + GAP, pv = f.h + f.rg, big = f.max > 600 ? 5 : 12; let best = [];
+  for (let a = 0; a < big; a++) for (let b = 0; b < big; b++) { const u0 = edge + pu * a / big, top = s - edge - pv * b / big, out = [];
+    for (let r = 0; ; r++) { const v = top - (r + 1) * f.h - r * f.rg; if (v < edge - 1e-6) break; for (let c = 0; ; c++) { const u = u0 + c * pu; if (u + f.w > L - edge + 1e-6) break; const q = {u, v, w: f.w, h: f.h, r, c}; if (!overObs(q, O.map(o => ({...o, f: 0})), 0)) out.push(q); } }
+    if (out.length > best.length) best = out; }
+  if (cellMem.size > 200) cellMem.clear(); cellMem.set(key, best); return best;
+}
+const roofCap = (L, s, p, roofT, dir, edge, faces, obs) => { const f = fitFace(L, s, p, roofT, dir, edge); return Array.from({length: faces}, (_, k) => freeCells(L, s, f, edge, obs, k)?.length ?? f.max).reduce((a, b) => a + b, 0); };
+// Lấy n ô gọn nhất: ít hàng, ít chỗ khuyết, gần giữa mái.
+function pickCells(cells, n, L, f) {
+  if (n >= cells.length) return cells; const cs = [...new Set(cells.map(q => q.c))].sort((a, b) => a - b), rows = {}; for (const q of cells) (rows[q.r] ??= []).push(q); const R = Object.keys(rows).map(Number).sort((a, b) => a - b); let best = null;
+  for (let w = 1; w <= cs.length; w++) for (let i = 0; i + w <= cs.length; i++) for (let j = 0; j < R.length; j++) { const lo = cs[i], hi = cs[i + w - 1]; let k = 0, r = j; for (; r < R.length && k < n; r++) k += rows[R[r]].filter(q => q.c >= lo && q.c <= hi).length; if (k < n) break;
+    const used = R[r - 1] - R[j] + 1, mid = (cells.find(q => q.c === lo).u + cells.find(q => q.c === hi).u + f.w) / 2, cost = (hi - lo + 1) * used - n + used * .5 + Math.abs(mid - L / 2) * .15 + j * .05; if (!best || cost < best.cost) best = {cost, lo, hi, j, mid}; }
+  const l = R.slice(best.j).flatMap(r => rows[r].filter(q => q.c >= best.lo && q.c <= best.hi).sort((a, b) => Math.abs(a.u + f.w / 2 - best.mid) - Math.abs(b.u + f.w / 2 - best.mid))); return l.slice(0, n);
+}
+function placeFace(L, s, f, n, edge, obs, k) { const l = place(L, s, f, Math.min(n, f.max)); if (l.length === n && !l.some(q => overObs(q, obs, k))) return l; const c = freeCells(L, s, f, edge, obs, k); return c ? pickCells(c, n, L, f).map(({u, v, w, h}) => ({u, v, w, h})) : l; }
 // Người dùng tự khai báo chuỗi: mỗi chuỗi là một khối r hàng × c cột trên mặt mái f. Xếp từ nóc xuống, trái sang phải, mỗi dãy canh giữa mái.
 // Chuỗi nào không còn chỗ thì ghi vào miss, không vẽ.
 function placeStrs(L, s, f, strs, edge, faces) {
@@ -369,20 +382,22 @@ function placeStrs(L, s, f, strs, edge, faces) {
 const zigzag = l => { const rows = {}; l.forEach((q, i) => (rows[Math.round(q.v * 5)] ??= []).push(i)); return Object.keys(rows).map(Number).sort((a, b) => b - a).flatMap((k, r) => { const x = rows[k].sort((i, j) => l[i].u - l[j].u); return r % 2 ? x : x.reverse(); }); };
 function tagStrs(l, m, from) { const o = zigzag(l); for (let i = 0; i < m; i++) for (const j of o.slice(Math.round(i * o.length / m), Math.round((i + 1) * o.length / m))) l[j].s = from + i; }
 
+// Mái có vật cản thì hai mặt không còn bằng nhau: chia đều trước, mặt nào thiếu chỗ thì dồn sang mặt kia.
+const share = (caps, n, used) => { const out = caps.map((c, i) => i < used ? Math.min(Math.floor(n / used), c) : 0); let left = n - out.reduce((a, b) => a + b, 0); for (const i of caps.map((_, i) => i).sort((a, b) => caps[b] - out[b] - caps[a] + out[a])) { const k = Math.min(left, caps[i] - out[i]); if (k > 0 && (out[i] || k >= 4 || used > i)) { out[i] += k; left -= k; } } return out; };
 const flatRoof = t => t === 'bt' || t === 'khung';
 function design(d) {
   const p = d.panel, faces = flatRoof(d.roofT) ? 1 : d.faces, s = d.area / faces / d.len, f = fitFace(d.len, s, p, d.roofT, d.dir, d.edge);
   // Hai mặt mái chia bằng nhau. Dưới 8 tấm thì dồn một mặt, vì chuỗi quá ngắn không đủ điện áp.
-  const own = d.strs?.length ? placeStrs(d.len, s, f, d.strs, d.edge ?? EDGE, faces) : null, max = f.max * faces, used = own ? own.layout.filter(l => l.length).length || 1 : faces === 2 && (d.n >= 8 || d.n > f.max) ? 2 : 1, want = Math.floor(d.n / used), cap = Math.min(want, f.max); let each = cap;
-  if (!own && want > f.max && cap > 1) {        // mái không đủ chỗ: được bớt tối đa 3 tấm mỗi mặt để số tấm chẵn, chuỗi đều
+  const own = d.strs?.length ? placeStrs(d.len, s, f, d.strs, d.edge ?? EDGE, faces) : null, caps = Array.from({length: faces}, (_, k) => freeCells(d.len, s, f, d.edge ?? EDGE, d.obs, k)?.length ?? f.max), blocked = caps.some(c => c !== f.max), max = caps.reduce((a, b) => a + b, 0), used = own ? own.layout.filter(l => l.length).length || 1 : faces === 2 && (d.n >= 8 || d.n > f.max) ? 2 : 1, want = Math.floor(d.n / used), cap = Math.min(want, f.max); let each = cap;
+  if (!own && !blocked && want > f.max && cap > 1) {        // mái không đủ chỗ: được bớt tối đa 3 tấm mỗi mặt để số tấm chẵn, chuỗi đều
     const ps = strMax(p, d.phase, gear(d, cap * used * p.w / 1000, cap * used, used).vmax), score = q => (cap - q) * 1.5 + gridOf(q, f).cost + splitStr(q, ps).cost + (q * used % 2 ? 5 : 0);
     for (let q = cap - 1; q >= Math.max(1, cap - 3); q--) if (score(q) < score(each)) each = q;
   }
-  const onFace = own ? own.layout.map(l => l.length) : Array.from({length: faces}, (_, i) => i < used ? each : 0), n = onFace.reduce((a, b) => a + b, 0), kwp = n * p.w / 1000;
-  const layout = own ? own.layout : onFace.map(k => place(d.len, s, f, k)), g = gear(d, kwp, n, own ? new Set(own.layout.flat().map(q => q.s)).size || 1 : used), {kw, units, inv, vmax} = g; d = {...d, ...g};
+  const onFace = own ? own.layout.map(l => l.length) : blocked ? share(caps, d.n, used) : Array.from({length: faces}, (_, i) => i < used ? each : 0), n = onFace.reduce((a, b) => a + b, 0), kwp = n * p.w / 1000;
+  const layout = own ? own.layout : onFace.map((k, i) => placeFace(d.len, s, f, k, d.edge ?? EDGE, d.obs, i)), g = gear(d, kwp, n, own ? new Set(own.layout.flat().map(q => q.s)).size || 1 : used), {kw, units, inv, vmax} = g; d = {...d, ...g};
   const ac = kw * units, voc = p.voc * 1.06, perStr = strMax(p, d.phase, vmax);
   // Mỗi mặt mái một hướng nắng nên không nối chung chuỗi.
-  const perFace = own ? layout.map(l => new Set(l.map(q => q.s)).size) : onFace.map(k => splitStr(k, perStr, up(units / used), Math.floor(g.maxStr / used)).m);
+  const perFace = own ? layout.map(l => new Set(l.map(q => q.s)).size) : onFace.map(k => splitStr(k, perStr, up(units / used), Math.max(1, Math.floor(g.maxStr / used))).m);
   if (!own) layout.reduce((from, l, i) => { tagStrs(l, perFace[i], from); return from + perFace[i]; }, 0);
   const count = {}; for (const q of layout.flat()) count[q.s] = (count[q.s] ?? 0) + 1; const sizes = Object.values(count), evenStr = sizes.every(x => x === sizes[0]);
   const strings = perFace.reduce((a, b) => a + b, 0), strLen = Math.max(0, ...sizes);
@@ -390,12 +405,12 @@ function design(d) {
   const b = bom({...d, inv, n, kwp, kw, units, strings, steel, layout, f, s, faces}), pe = d.pe;
   const rows = layout.reduce((t, l) => t + new Set(l.map(q => q.v)).size, 0), tx = r => `${r.runs > 1 ? r.runs + ' tuyến × ' : ''}${b.run} sợi × ${r.s} mm²`;
   const cables = [
-    ['Cáp DC: đầu chuỗi pin tới cụm inverter', `${strings} chuỗi × 2 dây × 4 mm²`, b.cab.dc],
+    ['Cáp DC: đầu chuỗi pin tới cụm inverter', `${strings} chuỗi × 2 dây × ${b.dcw.s} mm²`, b.cab.dc],
     ['Cáp AC GRID: cụm inverter tới tủ tổng', tx(b.grid), b.cab.grid],
     ...(b.back ? [['Cáp AC Backup: cụm inverter tới tủ ưu tiên', tx(b.back), b.cab.back]] : []),
-    ...(pe ? [['Dây PE đi riêng', `1 × ${b.peS} mm²`, b.cab.pe]] : []),
+    ...(pe ? [['Dây PE đi riêng', `1 × ${b.peS} mm²${b.peB && b.peB !== b.peS ? ` và 1 × ${b.peB} mm²` : ''}`, b.cab.pe]] : []),
     ['Cáp CT, tín hiệu đo đếm', 'cáp tín hiệu chống nhiễu', b.cab.ct],
   ];
   return {...d, ...b, edge: d.edge ?? EDGE, inv, vmax, faces, s, f, max, n, kwp, onFace, perFace, layout, kw, units, ac, ratio: ac ? kwp / ac : 0, sizes, miss: own?.miss ?? [], strings, strLen, evenStr, perStr, vocCold: strLen * voc, cables, rows};
 }
-if (typeof module !== 'undefined') module.exports = {INVS, BESS, invType, priceOf, pvPrice, btPrice, ivPrice, PVOUT, NORM, INVK, INVT, invPrice, invKey, MARKET, ROOFS, PANELS, estimate, year, cash, design, bom, market, kwhOf, billOf, homeBill, fitFace, acCable, irr, railsOf, battAdvice, strMax, EDGE, lift, railGap, zigzag};
+if (typeof module !== 'undefined') module.exports = {roofCap, freeCells, overObs, OBS_GAP, INVS, BESS, invType, priceOf, pvPrice, btPrice, ivPrice, PVOUT, NORM, INVK, INVT, invPrice, invKey, MARKET, ROOFS, PANELS, estimate, year, cash, design, bom, market, kwhOf, billOf, homeBill, fitFace, acCable, irr, railsOf, battAdvice, strMax, EDGE, lift, railGap, zigzag};

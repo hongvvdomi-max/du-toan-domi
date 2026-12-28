@@ -2,7 +2,7 @@
 {
 const $ = i => document.getElementById(i), KEY = 'domi-du-toan-v2', PKEY = 'domi-gia-v2', NKEY = 'domi-gia-net';
 const BASE = {tab: 'du-toan', step: 'mai', look: '3d', type: 'home', mode: 'bill', bill: 4e6, kwh: 1134, prov: 'TP. Hồ Chí Minh', day: 45, roofT: 'ton', roof: 80, batt: 0, keep: 0, phase: 'auto', cover: null, n: null,
-  src: 'est', years: 20, D: {}, prices: {}, page: 0, yaw: -32, color: null, owner: '', phone: '', pname: '', note: '', status: 'Mới tính', job: null, sheet: null, V: {}, scenes: []};
+  src: 'est', years: 20, D: {}, prices: {}, page: 0, yaw: -32, color: null, owner: '', phone: '', pname: '', note: '', job: null, V: {}, M: null, scenes: []};
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, keepIt = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 let S = structuredClone(BASE), P = {N: {}, G: {}, H: {}, ...load(PKEY, {})};       // P: giá và định mức sửa trên máy này, dùng cho mọi khách
 // ---------- Sổ giá: giá net × hệ số ----------
@@ -21,7 +21,7 @@ const SEG = {
   src: () => [['est', 'Dự toán'], ['real', 'Thiết kế thật']],
   years: () => [[10, '10 năm'], [15, '15 năm'], [20, '20 năm']],
   growth: () => [[0, 'Không'], [3, '3%'], [5, '5%']],
-  step: () => STEPS, look: () => [['3d', 'Mô hình 3D'], ['ve', 'Bản vẽ']],
+  step: () => STEPS, look: () => [['3d', 'Mô hình 3D'], ['ve', 'Bản vẽ'], ['bd', 'Bản đồ']],
 };
 const segVal = k => k === 'growth' ? N().growth : k === 'phase' ? phaseOf(S.type, S.phase) : S[k];
 function segs() { for (const el of document.querySelectorAll('[data-seg]')) { const k = el.dataset.seg;
@@ -33,7 +33,8 @@ const flatT = t => t === 'bt' || t === 'khung';
 const defLen = (a, p, roofT, dir) => { let b = [-1, 3]; for (let k = 1; k <= 2.6; k += .05) { const l = Math.round(Math.sqrt(a * k) * 10) / 10, m = fitFace(l, a / l, p, roofT, dir, .3).max; if (m > b[0]) b = [m, l]; } return b[1]; };
 // Một khai báo cho cả ba tab. Mái cũng dùng chung, nên số tấm lắp được ở tab Dự toán và tab Thiết kế luôn bằng nhau.
 const est = () => { const D = S.D, panel = PANELS[D.panel] ?? PANELS.ja640, faces = flatT(S.roofT) ? 1 : +(D.faces ?? (S.type === 'biz' ? 1 : 2)), area = Math.max(S.roof, 1), dir = D.dir === 'ngang' ? 'ngang' : 'doc';
-  return {type: S.type, kwh: S.kwh, day: S.day, pv: PVOUT[S.prov], batt: S.batt, cover: S.cover ?? (S.batt ? 75 : 50), phase: S.phase, roofT: S.roofT, panel, faces, area, dir, len: D.len || defLen(area / faces, panel, S.roofT, dir), edge: Math.min(D.edge ?? EDGE, 5), leg: D.leg ?? LEG, huong: D.huong, invf: D.invf, bessm: D.bessm, nb: D.nb, kw: D.kw ? +D.kw : 0, units: D.units, strs: D.strs?.length ? D.strs : undefined, N: N(), B: B()}; };
+  return {type: S.type, kwh: S.kwh, day: S.day, pv: PVOUT[S.prov], batt: S.batt, cover: S.cover ?? (S.batt ? 75 : 50), phase: S.phase, roofT: S.roofT, panel, faces, area, dir, len: D.len || defLen(area / faces, panel, S.roofT, dir), edge: Math.min(D.edge ?? EDGE, 5), leg: D.leg ?? LEG, huong: D.huong, invf: D.invf, bessm: D.bessm, nb: D.nb, kw: D.kw ? +D.kw : 0, units: D.units, strs: D.strs?.length ? D.strs : undefined, obs: D.obs?.length ? D.obs : undefined, el: D.el, N: N(), B: B()}; };
+const image = () => anh.mem[S.job] ?? null;
 const free = () => ({...est(), kw: 0, units: 0, strs: undefined});      // để so các cỡ hệ khác nhau
 // Hệ đổi cỡ thì công suất inverter đã chọn tay có thể không còn hợp, khi đó trả về tự chọn.
 const fitKw = () => { if (!S.D.kw) return; const E = estimate(est(), S.n), k = E.ac ? E.kwp / E.ac : 1; if (!E.ownKw || k < .6 || k > 1.6) { delete S.D.kw; delete S.D.units; } };
@@ -43,6 +44,7 @@ function real(E) {
   const V = S.V, mk = () => movePanels(design(o), V); let R = mk();
   if (V.use && R.n) { Object.assign(o, measure(R, V)); R = mk(); }        // chiều dài lấy từ mô hình 3D
   const e = {...X, phase: E.phase, batt: R.batt, bess: R.bess}, r = year(e, R.kwp);
+  R.map3 = R.n ? siteOf(S.M, image(), R) : null; R.site = !!R.map3?.img;
   return {...R, ...r, bill: r.bill, ...cash(e, r, R.total), cost: R.total, e};
 }
 const gain = x => x.saving + x.income, inverterOf = R => `${R.units > 1 ? R.units + ' × ' : ''}${R.inv.name}`, battOf = R => R.batt ? `${R.bn > 1 ? R.bn + ' × ' : ''}${R.bess.name}, ${VN(R.batt, 1)} kWh` : 'Không pin';
@@ -62,13 +64,13 @@ function battNote(E) {
 }
 // Mái thiếu chỗ thì nói thiếu bao nhiêu và đưa nút sửa ngay.
 function roofNote(E) {
-  if (!E.panels) return ''; const o = est(), L = o.area / o.faces / o.len, at = x => fitFace(o.len, L, o.panel, o.roofT, x.dir ?? o.dir, x.edge ?? o.edge).max * o.faces, b = [];
+  if (!E.panels) return ''; const o = est(), L = o.area / o.faces / o.len, at = x => roofCap(o.len, L, o.panel, o.roofT, x.dir ?? o.dir, x.edge ?? o.edge, o.faces, o.obs), b = [];
   if (S.D.strs?.length) { const m = shown?.R.miss.length; return m ? '<p class="note bad">Có chuỗi pin tự khai báo không còn chỗ trên mái. Xem bước Mái ở tab Thiết kế.</p>' : ''; }
   if (E.panels <= E.cap) return `<p class="note ok">Đủ mái. Hệ này ${E.panels} tấm, mái đặt được ${VN(E.cap)} tấm sau khi chừa mép ${VN(o.edge, 2)} m.</p>`;
   if (E.cap >= 2) b.push(`<button type="button" class="ghost sm" data-fix="n" data-to="${Math.floor(E.cap / 2) * 2}">Giảm còn ${Math.floor(E.cap / 2) * 2} tấm</button>`);
   if (o.edge > .3 && at({edge: .3}) > E.cap) b.push(`<button type="button" class="ghost sm" data-fix="edge">Chừa mép 0,3 m, được ${at({edge: .3})} tấm</button>`);
   const alt = o.dir === 'doc' ? 'ngang' : 'doc'; if (at({dir: alt}) > E.cap) b.push(`<button type="button" class="ghost sm" data-fix="dir" data-to="${alt}">Đặt tấm ${alt === 'doc' ? 'dọc' : 'ngang'}, được ${at({dir: alt})} tấm</button>`);
-  return `<p class="note bad">Thiếu mái. Hệ này cần ${E.panels} tấm, mái ${VN(S.roof)} m² chừa mép ${VN(o.edge, 2)} m chỉ đặt được ${VN(E.cap)} tấm.</p><div class="acts sm">${b.join('')}</div>`;
+  return `<p class="note bad">Thiếu mái. Hệ này cần ${E.panels} tấm, mái ${VN(S.roof)} m² chừa mép ${VN(o.edge, 2)} m${o.obs ? ', trừ vật cản,' : ''} chỉ đặt được ${VN(E.cap)} tấm.</p><div class="acts sm">${b.join('')}</div>`;
 }
 const BATTS = [5.22, 7.68, 10.55, 16, 21.1, 32, 48, 64, 96, 160, 240, 480];
 function tab1(E) {
@@ -135,7 +137,9 @@ const F3 = {
     ['invf', 'Dòng inverter', R => [['', `Tự chọn (${INVS[autoFam(R.batt > 0, R.phase)].name})`], ...byBrand(Object.entries(INVS).filter(([, f]) => famOK(f, R)).map(([k, f]) => [k, `${f.name}, ${f.hy ? 'hybrid' : 'bám tải'} ${f.kw[0]} đến ${f.kw[f.kw.length - 1]} kW`, f.brand]))]], ['kw', 'Công suất inverter', R => [['', `Tự chọn (${R.auto.units > 1 ? R.auto.units + ' × ' : ''}${VN(R.auto.kw)} kW)`], ...famKw(R).map(k => [k, `${k} kW, ${INVS[R.inv.fam].m(k)}`])]], ['units', 'Số inverter', 'bộ'],
     ['bessm', 'Pin lưu trữ', () => [['0', 'Không lắp pin'], ['', 'Tự chọn theo dung lượng'], ...byBrand(Object.entries(BESS).map(([k, b]) => [k, `${b.name}, ${VN(b.kwh, 2)} kWh`, b.brand]))]], ['nb', 'Số bộ pin', 'bộ'], ['batt', 'Dung lượng cần', 'kWh']],
   day: [['dPV', 'Đầu chuỗi pin tới cụm inverter', 'm'], ['dGrid', 'Cụm inverter tới tủ tổng', 'm'], ['dBack', 'Cụm inverter tới tủ ưu tiên', 'm'], ['dCT', 'Cáp CT', 'm'], ['pe', 'Số sợi cáp AC', R => R.phase === 3 ? [[1, '4 sợi và 1 dây PE riêng'], [0, '4 sợi, không kèm PE']] : [[1, '2 sợi và 1 dây PE riêng'], [0, '3 sợi, đã gồm PE']]]],
+  el: [['meth', 'Cách đi dây AC', () => Object.entries(METH)], ['ins', 'Vỏ dây AC', () => Object.entries(INS).map(([k, v]) => [k, v[0]])], ['temp', 'Nhiệt độ quanh dây', () => TEMPS.map(t => [t, `${t} °C${t === 40 ? ', mặc định' : t === 55 ? ', trên mái nắng' : ''}`])], ['du', 'Sụt áp cho phép mỗi tuyến', '%'], ['ik', 'Dòng ngắn mạch đo tại tủ tổng', 'kA'], ['byp', 'Dòng nối tắt của máy hybrid', 'A']],
 };
+const ELK = ['ins', 'meth', 'temp', 'du', 'ik', 'byp'];
 const FULL = ['panel', 'invf', 'kw', 'bessm', 'pe', 'roofT'], SHARED = {area: 'roof', roofT: 'roofT', n: 'n', phase: 'phase', batt: 'batt', color: 'color'};
 const colOf = R => S.color ?? {ton: 'xam', ngoi: 'do', bt: 'kem', khung: 'kem'}[R.roofT];
 // Những điều cần để ý ở phần thiết bị đã chọn.
@@ -149,21 +153,33 @@ function gearNotes(R) {
   return o.map(([c, t]) => `<p class="note ${c}">${t}</p>`).join('');
 }
 const fields = L => `<div class="row2 keep">${L.map(([k, l, u]) => `<label for="d-${k}" id="l-${k}"${FULL.includes(k) ? ' class="full"' : ''}>${l}${typeof u === 'function' ? `<select id="d-${k}" data-d="${k}"></select>` : `<span class="inp"><input id="d-${k}" data-d="${k}" autocomplete="off" inputmode="decimal"><i>${u}</i></span>`}</label>`).join('')}</div>`, next = (k, t) => `<div class="acts"><button type="button" class="cta" data-step="${k}">${t}</button></div>`;
-$('f3').innerHTML = `<div data-st="mai"><h2>Mái</h2>${fields(F3.mai)}<div id="fit-note" role="status"></div><div id="str-box"></div>${next('may', 'Tiếp: Thiết bị')}</div>
+$('f3').innerHTML = `<div data-st="mai"><h2>Mái</h2>${fields(F3.mai)}<div id="fit-note" role="status"></div><div class="acts sm"><button type="button" class="ghost sm" data-look="bd">Đặt mái trên bản đồ</button></div><div id="obs-box"></div><div id="str-box"></div>${next('may', 'Tiếp: Thiết bị')}</div>
   <div data-st="may"><h2>Thiết bị</h2>${fields(F3.may)}<div id="gear-note" role="status"></div><p class="hint">Dùng chung với tab Dự toán, sửa ở đâu thì cả hai cùng đổi.</p>${next('day', 'Tiếp: Đi dây')}</div>
-  <div data-st="day"><h2>Đi dây</h2><p class="hint" style="margin-bottom:12px">Cụm inverter gồm inverter, tủ DB Solar và pin lưu trữ. Tủ tổng thường ở tầng trệt, gần điện lưới.</p><label class="chk one"><input type="checkbox" id="v3-use">Lấy chiều dài dây trên mô hình 3D</label>${fields(F3.day)}<div id="wire"></div>${next('gia', 'Tiếp: Báo giá')}</div><div data-st="gia" id="quote"></div>`;
+  <div data-st="day"><h2>Đi dây</h2><p class="hint" style="margin-bottom:12px">Cụm inverter gồm inverter, tủ DB Solar và pin lưu trữ. Tủ tổng thường ở tầng trệt, gần điện lưới.</p><label class="chk one"><input type="checkbox" id="v3-use">Lấy chiều dài dây trên mô hình 3D</label>${fields(F3.day)}<details class="fold" id="el-box"><summary>Điều kiện chọn dây</summary>${fields(F3.el)}<p class="hint">Dòng ngắn mạch và dòng nối tắt bỏ trống nếu chưa có số. Máy hybrid nhà lớn hơn công suất inverter thì nên điền dòng nối tắt, dây GRID sẽ tính theo số này.</p></details><div id="wire"></div>${next('gia', 'Tiếp: Báo giá')}</div><div data-st="gia" id="quote"></div>`;
 function tab3(E, R) {
-  const D = S.D, val = {area: VN(S.roof, 1), len: VN(R.len, 1), roofT: R.roofT, faces: R.faces, leg: R.leg, dir: R.dir, edge: VN(R.edge, 2), floors: R.floors, huong: R.huong ?? 'N', color: colOf(R), panel: R.panel.key, n: VN(E.panels), phase: R.phase, invf: R.inv.auto ? '' : R.inv.fam, kw: R.ownKw ? R.kw : '', units: VN(R.units), batt: VN(S.batt, 1), nb: VN(R.bn || 1), bessm: !S.batt ? '0' : BESS[D.bessm] ? D.bessm : '', dPV: VN(R.dPV, 1), dGrid: VN(R.dGrid, 1), dBack: VN(R.dBack, 1), dCT: VN(R.dCT, 1), pe: D.pe ?? 1};
+  const D = S.D, val = {area: VN(S.roof, 1), len: VN(R.len, 1), roofT: R.roofT, faces: R.faces, leg: R.leg, dir: R.dir, edge: VN(R.edge, 2), floors: R.floors, huong: R.huong ?? 'N', color: colOf(R), panel: R.panel.key, n: VN(E.panels), phase: R.phase, invf: R.inv.auto ? '' : R.inv.fam, kw: R.ownKw ? R.kw : '', units: VN(R.units), batt: VN(S.batt, 1), nb: VN(R.bn || 1), bessm: !S.batt ? '0' : BESS[D.bessm] ? D.bessm : '', dPV: VN(R.dPV, 1), dGrid: VN(R.dGrid, 1), dBack: VN(R.dBack, 1), dCT: VN(R.dCT, 1), pe: D.pe ?? 1, ...{...ELEC, ...D.el}}; for (const k of ['du', 'ik', 'byp']) val[k] = val[k] ? VN(val[k], 2) : '';
   const opt = l => l.map(([v, t]) => Array.isArray(t) ? `<optgroup label="${v}">${opt(t)}</optgroup>` : `<option value="${v}">${t}</option>`).join('');
   for (const k in F3) for (const [f, , u] of F3[k]) { const e = $('d-' + f); if (typeof u === 'function') { const h = opt(u(R)); if (e.dataset.h !== h) { e.innerHTML = h; e.dataset.h = h; } e.value = val[f]; } else set(e, val[f]); }
   for (const e of $('f3').children) e.hidden = e.dataset.st !== S.step; const gia = S.step === 'gia'; $('tk').classList.toggle('solo', gia); $('r3').hidden = gia;
   $('l-dBack').hidden = !R.batt; $('l-nb').hidden = !R.batt || !BESS[D.bessm]; $('l-batt').hidden = !R.batt || !!BESS[D.bessm]; $('d-units').disabled = !R.ownKw; $('l-faces').hidden = flatT(R.roofT); $('l-leg').hidden = R.roofT !== 'khung'; $('v3-use').checked = !!S.V.use;
-  $('fit-note').innerHTML = S.D.strs?.length ? '' : roofNote(E); $('str-box').innerHTML = strBox(R);
+  $('fit-note').innerHTML = S.D.strs?.length ? '' : roofNote(E); $('str-box').innerHTML = strBox(R); if (!$('obs-box').contains(document.activeElement) || obsNew) { obsNew = false; $('obs-box').innerHTML = obsBox(R); } $('l-byp').hidden = !R.batt;
   $('gear-note').innerHTML = R.n ? gearNotes(R) : ''; $('no-roof').hidden = !!R.n;
-  if (!R.n) { $('v3').hidden = $('paper').hidden = true; $('wire').innerHTML = ''; $('quote').innerHTML = $('no-roof').outerHTML.replace('hidden', '').replace(' id="no-roof"', ''); full(false); return; }
-  $('wire').innerHTML = `<h3>Khối lượng cáp</h3><ul class="wl">${R.cables.map(c => `<li><span>${c[0]}<small>${c[1]}</small></span><b>${VN(c[2])} m</b></li>`).join('')}</ul><p class="hint">Chuỗi dài nhất ${R.strLen} tấm, điện áp hở mạch lúc lạnh khoảng ${VN(R.vocCold)} V${R.vmax ? `, inverter chịu tối đa ${VN(R.vmax)} V` : ''}. Dòng AC ${VN(R.grid.I, 1)} A, CB ${R.grid.cb} A, sụt áp tuyến GRID ${VN(R.grid.drop, 2)}%. Đối chiếu catalogue trước khi thi công.</p>`;
+  if (!R.n) { $('v3').hidden = $('paper').hidden = $('map').hidden = true; if (S.look === 'bd' && !gia) showMap(R); $('wire').innerHTML = ''; $('quote').innerHTML = $('no-roof').outerHTML.replace('hidden', '').replace(' id="no-roof"', ''); full(false); return; }
+  $('wire').innerHTML = `<h3>Khối lượng cáp</h3><ul class="wl">${R.cables.map(c => `<li><span>${c[0]}<small>${c[1]}</small></span><b>${VN(c[2])} m</b></li>`).join('')}</ul><p class="hint">Chuỗi dài nhất ${R.strLen} tấm, điện áp hở mạch lúc lạnh khoảng ${VN(R.vocCold)} V${R.vmax ? `, inverter chịu tối đa ${VN(R.vmax)} V` : ''}. </p>${elecBox(R)}`;
   if (gia) { full(false); quote(E, R); return; }
-  const three = S.look === '3d' && !v3bad; $('v3').hidden = !three; $('paper').hidden = three; if (three) show3(R); else { full(false); if (!v3 && !v3bad) show3(R); paper(R); }
+  const bd = S.look === 'bd', three = S.look === '3d' && !v3bad; $('v3').hidden = !three; $('paper').hidden = three || bd; $('map').hidden = !bd; if (bd) { full(false); showMap(R); } else if (three) show3(R); else { full(false); if (!v3 && !v3bad) show3(R); paper(R); }
+}
+// Bảng kiểm tra dây và bảo vệ, cùng số với trang Bảng tính trong bộ bản vẽ.
+let elOpen = false;
+function elecBox(R) {
+  const L = elecRows(R), bad = L.filter(r => r[5] === false), wait = L.filter(r => r[5] === null).length, G = [...new Set(L.map(r => r[0]))];
+  return `<details class="fold" id="el-tab" ${elOpen ? 'open' : ''}><summary>Bảng tính chọn dây và bảo vệ <b class="${bad.length ? 'no' : 'yes'}">${bad.length ? `${bad.length} mục chưa đạt` : 'Đạt'}${wait ? `, ${wait} mục chờ số liệu` : ''}</b></summary>${bad.map(r => `<p class="note bad">${r[1]}, ${r[0].split(',')[0]}: ${r[3]}, cần ${r[4]}.</p>`).join('')}${G.map(g => `<h4>${g}</h4><ul class="elt">${L.filter(r => r[0] === g).map(r => `<li><span>${r[1]}<small>${r[2]}</small></span><b>${r[3]}<small class="${r[5] === false ? 'no' : r[5] === null ? 'wa' : 'yes'}">${r[5] === false ? 'Chưa đạt, ' : r[5] === null ? 'Chờ số liệu' + (r[4] ? ', ' : '') : ''}${r[4]}</small></b></li>`).join('')}</ul>`).join('')}<p class="hint">Theo bộ IEC 60364, tương ứng TCVN 7447. Bản đầy đủ có cột căn cứ nằm trong bản vẽ PDF và Excel nội bộ.</p></details>`;
+}
+// Vật cản trên mái
+let obsNew = false; const pf = (R, i) => !flatT(R.roofT) && R.faces === 2 ? `<select data-ob="${i}" data-ok="f" id="ob-${i}-f" aria-label="Mặt mái"><option value="0" ${R.obs?.[i]?.f || S.D.obs[i].f ? '' : 'selected'}>Mái trước</option><option value="1" ${S.D.obs[i].f ? 'selected' : ''}>Mái sau</option></select>` : '<span></span>';
+function obsBox(R) {
+  const L = S.D.obs ?? [], over = R.n ? R.layout.reduce((t, l, f) => t + l.filter(q => overObs(q, L, f, 0)).length, 0) : 0;
+  return `<h3>Vật cản trên mái</h3>${L.length ? `<ul class="obs">${L.map((o, i) => `<li><select data-ob="${i}" data-ok="n" id="ob-${i}-n" aria-label="Loại vật cản">${OBS_N.map(([n]) => `<option ${n === o.n ? 'selected' : ''}>${n}</option>`).join('')}</select>${pf(R, i)}<button type="button" class="x" data-obdel="${i}" aria-label="Xóa ${o.n}">×</button><div class="ob5">${[['w', 'Ngang'], ['d', 'Theo dốc'], ['h', 'Cao'], ['u', 'Cách trái'], ['v', 'Cách diềm']].map(([k, t]) => `<label for="ob-${i}-${k}">${t}<input id="ob-${i}-${k}" data-ob="${i}" data-ok="${k}" inputmode="decimal" autocomplete="off" value="${VN(o[k], 2)}"></label>`).join('')}</div></li>`).join('')}</ul>` : '<p class="hint">Bồn nước, giếng trời, tum. Khai báo thì tấm pin tự né, cách 0,3 m.</p>'}<div class="acts sm"><button type="button" class="ghost sm" data-obadd="1">Thêm vật cản</button></div>${over ? `<p class="note bad">${over} tấm đang đè lên vật cản. Dời chuỗi hoặc chọn Tự bố trí.</p>` : ''}`;
 }
 function quote(E, R) {
   const own = R.quote.filter(q => q.own).length, diff = R.total - E.cost;
@@ -175,8 +191,8 @@ function quote(E, R) {
 }
 // ---------- Khung 3D và bản vẽ ----------
 let v3 = null, v3bad = false, v3wait = false, v3now, dirty = '';
-const info = () => ({owner: S.owner, name: S.pname, phone: S.phone, prov: S.prov, V: S.V});
-const up3 = R => { v3now = R; const k = JSON.stringify([S.V, colOf(R), R.kwp, R.len, R.s, R.faces, R.roofT, R.leg, R.edge, R.floors, R.type, R.dir, R.n, R.panel.key, R.kw, R.units, R.inv.name, R.batt, R.bess?.key, R.bn, R.phase, R.dPV, R.dGrid, R.pe, R.strs, R.sizes]); if (k !== dirty) { dirty = k; v3.update(R, S.V, LOOK.roof[colOf(R)][1]); } };
+const info = () => ({map: S.M, site: q => siteImg(S.M, image(), shown.R, q), owner: S.owner, name: S.pname, phone: S.phone, prov: S.prov, V: S.V});
+const up3 = R => { v3now = R; const k = JSON.stringify([S.V, colOf(R), R.kwp, R.len, R.s, R.faces, R.roofT, R.leg, R.edge, R.floors, R.type, R.dir, R.n, R.panel.key, R.kw, R.units, R.inv.name, R.batt, R.bess?.key, R.bn, R.phase, R.dPV, R.dGrid, R.pe, R.strs, R.sizes, R.obs, R.map3 && [R.map3.quad, R.map3.nb]]); if (k !== dirty) { dirty = k; v3.update(R, S.V, LOOK.roof[colOf(R)][1]); } };
 function paper(R) {
   const L = pagesOf(R), i = S.page = Math.max(0, Math.min(L.length - 1, S.page)), [key, title] = L[i], need = shotsOf(key, R).length > 0;
   $('pager').innerHTML = `<button type="button" class="ghost" data-pg="-1" aria-label="Trang trước" ${i ? '' : 'disabled'}>‹</button><label for="pg" class="sr">Trang bản vẽ</label><select id="pg">${L.map(([, t], j) => `<option value="${j}" ${j === i ? 'selected' : ''}>${j + 1}. ${t}</option>`).join('')}</select><button type="button" class="ghost" data-pg="1" aria-label="Trang sau" ${i < L.length - 1 ? '' : 'disabled'}>›</button>`;
@@ -193,7 +209,7 @@ const kit = () => { for (const b of document.querySelectorAll('[data-grp]')) b.s
 const v3live = (T, ok) => { const e = $('v3-live'), L = k => T.filter(t => t.tag === k && !t.inner), row = [['Cáp GRID', L('grid')], ['Cáp Backup', L('back')], ['Cáp DC, trung bình mỗi dây', L('dc')]].filter(r => r[1].length); e.hidden = false; e.textContent = (ok ? '' : 'Vướng vật khác hoặc ra ngoài mép\n') + row.map(([t, l]) => `${t} ${l.map(r => VN(r.len, 1)).join(' và ')} m`).join('\n'); };
 function v3info() {
   if (!v3) return; const q = v3.state, R = v3now ?? shown.R, m = k => q.T.filter(t => t.tag === k && !t.inner).reduce((t, r) => t + r.len, 0), n = k => q.D.filter(d => d.tag === k).length, F = frameOf(R, q.G); v3bar(); kit();
-  const qty = {nha: '', pv: `${VN(R.n)} tấm`, rail: `${VN(railsOf(R).reduce((t, q) => t + Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]), 0), 1)} m`, inv: `${n('inv')} bộ`, tu: `${n('tu')} tủ`, bess: n('bess') && `${n('bess')} khối`, mang: `${VN(q.T.filter(t => t.tray).reduce((t, r) => t + r.len, 0), 1)} m`, dc: `${VN(q.T.filter(t => t.id === 'dc').reduce((t, r) => t + r.len * r.wires, 0))} m`, grid: `${VN(m('grid'), 1)} m`, back: m('back') && `${VN(m('back'), 1)} m`, ct: `${VN(m('ct'), 1)} m`, pe: '', luoi: '', nt: ''};
+  const qty = {nha: '', pv: `${VN(R.n)} tấm`, rail: `${VN(railsOf(R).reduce((t, q) => t + Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]), 0), 1)} m`, inv: `${n('inv')} bộ`, tu: `${n('tu')} tủ`, bess: n('bess') && `${n('bess')} khối`, mang: `${VN(q.T.filter(t => t.tray).reduce((t, r) => t + r.len, 0), 1)} m`, dc: `${VN(q.T.filter(t => t.id === 'dc').reduce((t, r) => t + r.len * r.wires, 0))} m`, grid: `${VN(m('grid'), 1)} m`, back: m('back') && `${VN(m('back'), 1)} m`, ct: `${VN(m('ct'), 1)} m`, pe: '', luoi: '', nt: '', nen: R.map3 ? '' : 0};
   const had = document.activeElement?.id; $('v3-tags').innerHTML = `<label class="chk one"><input type="checkbox" id="v3-xray" ${q.xray ? 'checked' : ''}>Nhà trong suốt</label><label class="chk one"><input type="checkbox" id="v3-l1" ${q.labels ? 'checked' : ''}>Nhãn tên</label><label class="chk one"><input type="checkbox" id="v3-l2" ${q.labels === 2 ? 'checked' : ''}>Nhãn kèm quy cách</label><hr>` + TAGS.filter(([k]) => qty[k] !== 0).map(([k, t, c]) => `<label class="chk"><input type="checkbox" id="t-${k}" data-tag="${k}" ${q.hide.has(k) ? '' : 'checked'}><i style="background:${c}"></i>${t}<b>${qty[k]}</b></label>`).join(''); if (had) $(had)?.focus();
   const mm = a => a.map(x => VN(x * 1000)).join(' × ') + ' mm', none = 'Chưa có trong danh mục', dl = r => `<dl>${r.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`; let h;
   const d = q.sel?.dev && q.D.find(x => x.id === q.sel.dev), t = q.sel?.route && q.T.find(x => x.id === q.sel.route), p = q.sel?.pv;
@@ -270,41 +286,114 @@ const openNorm = sec => { nFam = ''; nMsg = ''; nOpen = sec ?? ''; norm(); $('no
 $('open-norm').onclick = () => openNorm();
 async function saveNet() { const b = B(), G = {}; for (const k in b.G) { const {own, ...g} = b.G[k]; G[k] = g; } const ok = await saveFile(`Bang-gia-Domi-${today()}.json`, new Blob([JSON.stringify({loai: 'domi-gia', date: today(), H0: b.H0, H: b.H, G, N: P.N})], {type: 'application/json'})); nMsg = ok === true ? 'Đã lưu bảng giá. File này có giá net, đừng gửi khách.' : ok; norm(); }
 
+// ---------- Bản đồ ----------
+let bd = null, mSel = null, mMsg = '', mAsk = 0; const isLive = () => !window.claude && S.M?.lat != null && !image();
+const setM = (o, sel) => { S.M = {...S.M, ...o}; if (sel) mSel = sel; };
+function needJob() { S.job ??= jid(); return S.job; }
+function showMap(R) {
+  bd ??= BanDo($('m-stage'), {
+    mode: () => mapTools(), pick: k => { mSel = k; mapSel(); }, bad: t => say(t, 4000), measure: d => { mAsk = d; mapTools(); $('m-real')?.focus(); },
+    map: (o, sel) => { setM(o, sel === 'nb' ? 'nb' + (o.nb.length - 1) : sel); if (o.a != null) S.D.huong = huongOf(AZ(o.a)); render(); },
+    edit: o => { setM({O: o.O, a: o.a}); S.D.len = o.len; S.roof = o.roof; S.D.huong = huongOf(AZ(o.a)); fitKw(); render(); bd.fit(); },
+    obs: (l, sel) => { S.D.obs = l; mSel = sel ?? mSel; obsNew = true; render(); },
+  });
+  const M = S.M, im = image(); set($('m-link'), M?.link ?? (M?.lat != null ? `${M.lat}, ${M.lng}` : '')); $('m-open').href = mapURL(M, [S.pname, S.prov].filter(Boolean).join(', ')); $('m-open').textContent = M?.lat != null || !S.pname ? 'Mở ảnh vệ tinh' : 'Tìm địa chỉ trên Google Maps';
+  const lv = isLive(), st = mMsg ? ['bad', mMsg] : !im && !lv ? ['', window.claude || M?.lat != null ? 'Bấm Mở ảnh vệ tinh, chụp màn hình khu nhà có cả thanh tỷ lệ ở góc dưới, quay lại đây bấm Ctrl + V hoặc Chọn ảnh.' : 'Dán link Google Maps của công trình để hiện ảnh vệ tinh.'] : im && !M?.cal ? ['bad', 'Ảnh chưa đúng tỷ lệ. Bấm Tỷ lệ, chấm hai đầu thanh tỷ lệ trên ảnh rồi nhập số mét.'] : !M?.O ? ['', 'Bấm Chấm mái rồi chấm 3 điểm. Hoặc kéo khung cam vào đúng nhà.'] : ['ok', `Mái ${VN(R.len, 1)} × ${VN(geom(R).W, 1)} m nhìn từ trên, mặt trước nhìn hướng ${HUONG[R.huong ?? huongOf(AZ(M.a ?? angOf('N')))][0]}. Đặt được ${VN(shown?.E.cap ?? 0)} tấm.`];
+  $('m-msg').innerHTML = `<p class="note ${st[0]}">${st[1]}</p>`; bd.show(R, M, im, lv); if (bd.state.sel !== mSel) bd.pick(mSel); mapTools(); mapSel();
+}
+function mapTools() {
+  const im = image(), m = bd?.state.mode;
+  $('m-tools').innerHTML = mAsk ? `<label for="m-real">Đoạn vừa chấm dài<span class="inp"><input id="m-real" inputmode="decimal" autocomplete="off"><i>m</i></span></label><button type="button" class="cta" data-bd="set">Xong</button><button type="button" class="ghost" data-bd="no">Bỏ</button>`
+    : `<button type="button" class="ghost sm" data-bd="img">${im ? 'Đổi ảnh' : 'Chọn ảnh'}</button>${im ? `<button type="button" class="ghost sm${!S.M?.cal && m !== 'do' ? ' hot' : ''}" data-bm="do" aria-pressed="${m === 'do'}">Tỷ lệ</button>` : ''}${MODES.map(([k, t]) => `<button type="button" class="ghost sm" data-bm="${k}" aria-pressed="${m === k}">${t}</button>`).join('')}${isLive() ? '' : '<span class="zo"><button type="button" class="ghost sm" data-bz="1.3" aria-label="Phóng to">+</button><button type="button" class="ghost sm" data-bz="0.77" aria-label="Thu nhỏ">−</button><button type="button" class="ghost sm" data-bz="fit">Vừa khung</button></span>'}`;
+}
+function mapSel() {
+  const e = $('m-sel'), i = +(mSel ?? '').slice(2); if (e.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; let h = '';
+  if (mSel?.startsWith('ob') && S.D.obs?.[i]) { const o = S.D.obs[i]; h = `<label for="ms-n">Vật cản<select id="ms-n" data-ob="${i}" data-ok="n">${OBS_N.map(([n]) => `<option ${n === o.n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label for="ms-h">Cao<span class="inp"><input id="ms-h" data-ob="${i}" data-ok="h" inputmode="decimal" value="${VN(o.h, 2)}"><i>m</i></span></label><button type="button" class="ghost" data-obdel="${i}">Xóa</button>`; }
+  else if (mSel?.startsWith('nb') && S.M?.nb?.[i]) { const b = S.M.nb[i]; h = `<label for="ms-f">Nhà bên, số tầng<span class="inp"><input id="ms-f" data-nb="${i}" inputmode="numeric" value="${b.fl}"><i>tầng</i></span></label><button type="button" class="ghost" data-nbdel="${i}">Xóa</button>`; }
+  e.innerHTML = h;
+}
+function setLink(v) {
+  const p = readLoc(v); mMsg = ''; if (!p) { if (S.M) { delete S.M.lat; delete S.M.lng; delete S.M.link; } return render(); } if (p.err) { mMsg = p.err; return showMap(shown.R); }
+  setM({...p, link: v.trim().slice(0, 300)}); const t = nearProv(p.lat, p.lng); if (t && t !== S.prov) { S.prov = t; say(`Nơi lắp đổi thành ${t} theo bản đồ.`); } render();
+}
+async function setImage(f) { if (!f?.type.startsWith('image/')) return say('File này không phải ảnh.', 4000); const id = needJob(); say('Đang xử lý ảnh...', 0); try { const im = await anhPut(id, f); if (S.job !== id) return; S.M = {...S.M, mpp: 70 / im.naturalWidth, cal: null}; S.look = 'bd'; say(''); render(); bd.fit(); bd.mode('do'); } catch (e) { console.warn(e); say('Không đọc được ảnh này. Thử ảnh PNG hoặc JPG.', 5000); } }
+function setScale() { const m = num($('m-real').value); if (!m) return $('m-real').focus(); const f = m / mAsk, M = S.M; mAsk = 0; S.M = {...M, mpp: M.mpp * f, cal: m, ...(M.O ? {O: M.O.map(x => x * f)} : {}), ...(M.nb ? {nb: M.nb.map(b => ({...b, x: b.x * f, y: b.y * f, w: b.w * f, d: b.d * f}))} : {})}; bd.clear(); render(); bd.fit(); say('Đã chỉnh đúng tỷ lệ.'); if (!M.O) bd.mode('mai'); }
+
 // ---------- Công trình ----------
-const kindN = {home: 'Nhà ở', biz: 'Kinh doanh', prod: 'Sản xuất'}, jid = () => { const d = new Date(), p = x => String(x).padStart(2, '0'); return `DM${String(d.getFullYear()).slice(2)}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
-let jMsg = '', jobKeyAt = '';
-const jobKey = () => { const {tab, step, look, page, yaw, src, years, scenes, sheet, ...k} = S; return JSON.stringify(k); }, jobDirty = () => (S.owner || S.phone || S.pname || S.job) && jobKey() !== jobKeyAt;
-const jobOf = () => { S.job ??= jid(); const R = shown.R.n ? shown.R : shown.E, {scenes, ...s} = S; return {id: S.job, at: Date.now(), owner: S.owner, phone: S.phone, pname: S.pname, prov: S.prov, kind: kindN[S.type], bill: S.bill, kwh: S.kwh, day: S.day, note: S.note, status: S.status, sheet: S.sheet, sum: {kwp: R.kwp, n: R.n, total: R.total ?? R.cost, payback: R.payback}, s: structuredClone(s)}; };
-const keepLocal = () => { const j = jobOf(), ok = jobKeep(j); jobKeyAt = jobKey(); return ok ? j : null; };
+const kindN = {home: 'Nhà ở', biz: 'Kinh doanh', prod: 'Sản xuất'}; let lastId = 0; const jid = () => { const t = lastId = Math.max(Date.now(), lastId + 1000), d = new Date(t), p = x => String(x).padStart(2, '0'); return `DM${String(d.getFullYear()).slice(2)}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
+let jobKeyAt = '', blankKey = '', autoT, jOpen = null, jF = '', jQ = '', jBin = false;
+const keyOf = ({tab, step, look, page, yaw, src, years, scenes, sheet, status, note, job, ...k}) => JSON.stringify(k), jobKey = () => keyOf(S), named = () => S.owner || S.phone || S.pname || S.job && jobGet(S.job), edited = () => S.job || jobKey() !== blankKey;
+const nameOf = j => j.owner || j.pname || 'Khách chưa đặt tên';
+const jobOf = () => { S.job ??= jid(); const R = shown.R.n ? shown.R : shown.E; return {id: S.job, at: Date.now(), owner: S.owner, phone: S.phone, pname: S.pname, prov: S.prov, kind: kindN[S.type], bill: S.bill, kwh: S.kwh, day: S.day, sum: {kwp: R.kwp, n: R.n, panel: PANELS[S.D.panel]?.name ?? PANELS.ja640.name, inv: R.inv ? inverterOf(R) : '', batt: R.batt || 0, total: R.total ?? R.cost, save: R.n ? gain(R) : 0, payback: R.payback}, s: structuredClone(slim(S))}; };
+// Có tên khách thì mọi thay đổi tự lưu vào danh sách, không cần bấm gì và không hiện thông báo.
+const keepLocal = force => { if (!force && S.job && jobGet(S.job) && jobKey() === jobKeyAt) return true; const ok = jobKeep(jobOf()); jobKeyAt = jobKey(); if (!ok) say('Trình duyệt hết chỗ lưu. Vào Công trình, bấm Thêm, Sao lưu ra file rồi xóa bớt công trình cũ.', 6000); return ok; };
+const auto = () => { clearTimeout(autoT); if (named() && jobKey() !== jobKeyAt) autoT = setTimeout(() => { if (named() && jobKey() !== jobKeyAt) { keepLocal(); keepS(); head(); } }, 600); };
+const keepNow = () => { clearTimeout(autoT); if (edited()) keepLocal(); };
+// Giữ lại từng bản đã lưu hoặc đã xuất file, để mở lại phương án cũ.
+const addVer = why => { const j = jobGet(S.job); if (!j) return; const s = slim(S), h = j.hist ?? []; if (h[0] && keyOf(h[0].s) === keyOf(s)) return; jobKeep({id: j.id, hist: [{at: Date.now(), why, kwp: j.sum.kwp, total: j.sum.total, s: structuredClone(s)}, ...h].slice(0, 8)}); };
 async function saveJob() {
-  if (busy) return; if (!shown.R.n) return say('Mái chưa đặt được tấm nào nên chưa lưu được. Kiểm tra bước Mái.');
-  busy = true; $('job-save').disabled = true; const j = keepLocal(), R = shown.R; head(); say(j ? 'Đã lưu trên máy này. Đang mở Google Sheet...' : 'Trình duyệt không cho lưu trên máy này.');
-  try { if (!j) return; if (!await google()) return say('Đã lưu công trình trên máy này. Muốn có file Google Sheet thì mở phần mềm bằng link trong Claude.');
-    const id = await saveGoogle(j, R); if (S.job === j.id) S.sheet = id; jobKeyAt = jobKey(); keepS(); say(`Đã lưu công trình và <a href="${sheetURL(encodeURIComponent(id))}" target="_blank" rel="noopener">file Google Sheet</a>.`); }
-  catch (e) { console.warn(e); say('Đã lưu trên máy này. ' + googleSays(e)); }
-  finally { busy = false; $('job-save').disabled = false; if ($('jobs').open) jobs(); }
+  if (busy) return; clearTimeout(autoT); if (!keepLocal(true)) return; addVer('Lưu'); head(); keepS(); say('Đã lưu vào danh sách công trình.'); if (!window.claude?.use) return;
+  busy = true; const id = S.job; try { if (!await google()) return; await syncList(id); say('Đã lưu vào danh sách và Google Sheet chung.'); } catch (e) { console.warn(e); say('Đã lưu trên máy này. ' + googleSays(e), 6000); } finally { busy = false; if (S.tab === 'cong-trinh') tabJobs(); }
 }
-function jobs() {
-  const L = jobsAll().sort((a, b) => b.at - a.at), list = localStorage.getItem(LKEY);
-  $('jobs-f').innerHTML = `<div class="nh"><h2>Danh sách công trình</h2><p class="hint">Mỗi công trình lưu ở máy này và một file Google Sheet riêng.${list ? ` <a href="${sheetURL(encodeURIComponent(list))}" target="_blank" rel="noopener">Mở file danh sách chung</a>` : ''}</p></div><div class="plist">${jMsg ? `<p class="note" role="status">${jMsg}</p>` : ''}
-  ${L.length ? L.map(j => `<article class="job1${j.id === S.job ? ' on' : ''}"><div><b>${esc(j.owner || 'Khách chưa đặt tên')}</b><small>${esc([j.phone, j.pname].filter(Boolean).join(', ') || 'Chưa có số điện thoại, địa chỉ')}</small><small>${VN(j.sum.kwp, 2)} kWp, ${money(j.sum.total)}, hoàn vốn ${yr(j.sum.payback)} năm. Lưu ${new Date(j.at).toLocaleDateString('vi-VN')}</small></div><select data-jst="${esc(j.id)}" id="js-${esc(j.id)}" aria-label="Trạng thái ${esc(j.owner || j.id)}">${JOB_ST.map(t => `<option ${t === j.status ? 'selected' : ''}>${t}</option>`).join('')}</select><div class="acts sm"><button type="button" class="ghost sm" data-jopen="${esc(j.id)}">Mở</button>${j.sheet ? `<a class="ghost sm" href="${sheetURL(encodeURIComponent(j.sheet))}" target="_blank" rel="noopener">Google Sheet</a>` : ''}<button type="button" class="ghost sm" data-jdel="${esc(j.id)}">Xóa</button></div></article>`).join('') : '<p class="hint" style="padding:18px 0">Chưa có công trình nào. Nhập tên khách rồi bấm Lưu công trình ở thanh dưới cùng.</p>'}
-  <div class="acts"><button type="button" class="ghost sm" id="j-save">Sao lưu ra file</button><button type="button" class="ghost sm" id="j-load">Nạp từ file sao lưu</button></div></div><div class="acts nf"><button class="cta" value="ok">Đóng</button></div>`;
+async function syncAll() {
+  if (busy) return; if (!window.claude?.use) return say('Bản này chưa nối được Google Sheet. Mở phần mềm bằng link trong Claude.', 5000); busy = true; say('Đang đồng bộ Google Sheet...', 0); keepNow();
+  try { if (!await google()) return say('Tài khoản Claude của bạn chưa nối Google Drive và Google Sheets.', 5000); const q = await syncList(); if (S.job) { const j = jobGet(S.job); if (j?.s && keyOf({...j.s}) !== jobKey()) loadS(j); } say(`Đã đồng bộ. Đưa lên ${q.sent}, lấy về ${q.got}.`); } catch (e) { console.warn(e); say(googleSays(e), 6000); } finally { busy = false; render(); }
 }
-$('open-job').onclick = () => { jMsg = ''; jobs(); $('jobs').showModal(); };
-const reset = s => { const keep = {tab: S.tab}; S = {...structuredClone(BASE), ...s, ...keep}; S.V ??= {}; S.D ??= {}; S.scenes ??= []; dirty = ''; jobKeyAt = jobKey(); $('jobs').close(); say(''); render(); scrollTo(0, 0); };
-const newJob = () => { const d = jobDirty(); if (d) keepLocal(); S.tab = 'du-toan'; reset({prov: S.prov}); if (d) say('Đã cất khách vừa rồi vào danh sách công trình.'); $('owner').focus(); };
-const openJob = id => { const j = jobsAll().find(x => x.id === id); if (!j) return; if (S.job !== id && jobDirty()) keepLocal(); reset({...j.s, job: j.id, sheet: j.sheet ?? null, status: j.status}); };
-const head = () => { $('open-job').innerHTML = `<b>${esc(S.owner || 'Chưa có tên khách')}</b><span>Danh sách công trình (${jobsAll().length})</span>`; };
+const dayN = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function tabJobs() {
+  const A = jobsAll().sort((a, b) => b.at - a.at), t = dayN(), due = A.filter(j => j.due && j.due <= t && !['Hoàn thành', 'Dừng'].includes(j.status)), live = A.filter(j => !['Hoàn thành', 'Dừng'].includes(j.status)), wait = jobWait().length, n = s => A.filter(j => j.status === s).length, list = localStorage.getItem(LKEY);
+  $('j-sum').innerHTML = A.length ? `Đang theo dõi ${live.length} công trình, tổng ${money(live.reduce((t, j) => t + (j.sum?.total || 0), 0))}.${list && window.claude?.use ? ` <a href="${sheetURL(encodeURIComponent(list))}" target="_blank" rel="noopener">Mở Google Sheet chung</a>` : ''}` : 'Mỗi khách một dòng. Mọi thay đổi tự lưu.';
+  $('j-sync').hidden = !window.claude?.use; $('j-sync').textContent = `Đồng bộ Google Sheet${wait ? ` (${wait})` : ''}`; $('j-src').innerHTML = JOB_SRC.map(s => `<option value="${s}">`).join('');
+  const chip = (k, s, c, x = '') => `<button type="button" data-jf="${k}" aria-pressed="${!jBin && jF === k}" class="${x}">${s} <b>${c}</b></button>`; $('j-chips').innerHTML = chip('', 'Tất cả', A.length) + (due.length ? chip('due', 'Tới hẹn', due.length, 'hot') : '') + JOB_ST.filter(n).map(s => chip(s, s, n(s))).join('');
+  if (jBin) { const G = jobsGone().sort((a, b) => b.gone - a.gone); $('j-list').innerHTML = `<div class="binh"><h2>Thùng rác</h2><button type="button" class="link" data-jx="bin">Về danh sách</button></div>${G.length ? G.map(j => `<article class="jr"><div class="jm"><b>${esc(nameOf(j))}</b><small>Xóa ngày ${new Date(j.gone).toLocaleDateString('vi-VN')}</small></div><div class="acts sm"><button type="button" class="ghost sm" data-jback="${esc(j.id)}">Khôi phục</button><button type="button" class="ghost sm" data-jkill="${esc(j.id)}">Xóa hẳn</button></div></article>`).join('') : '<p class="hint">Thùng rác trống.</p>'}`; return; }
+  const q = jQ.toLowerCase().normalize('NFC'), L = (jF === 'due' ? due.sort((a, b) => a.due < b.due ? -1 : 1) : jF ? A.filter(j => j.status === jF) : A).filter(j => !q || [j.owner, j.phone, j.pname, j.prov, j.note, j.src, j.id].join(' ').toLowerCase().normalize('NFC').includes(q));
+  $('j-list').innerHTML = L.length ? L.map(j => jobRow(j, t)).join('') : A.length ? '<p class="hint jempty">Không có công trình nào khớp.</p>' : `<div class="jempty"><h2>Chưa có công trình nào</h2><p class="hint">Bấm Khách mới để nhập thông tin, hoặc nạp phiếu đầu bài Excel đã điền ở công trường.</p><div class="acts"><button type="button" class="cta" data-new="1">Khách mới</button><button type="button" class="ghost" data-jx="blank">Lấy mẫu phiếu trống</button></div></div>`;
+}
+function jobRow(j, t) {
+  const id = esc(j.id), q = j.sum ?? {}, on = jOpen === j.id, late = j.due && j.due <= t && !['Hoàn thành', 'Dừng'].includes(j.status), fld = (k, l, h) => `<label for="j-${k}-${id}">${l}${h}</label>`, inp = (k, a = '') => `<input id="j-${k}-${id}" data-jid="${id}" data-jk="${k}" value="${esc(k === 'paid' ? j.paid ? VN(j.paid) : '' : j[k] ?? '')}" autocomplete="off" ${a}>`;
+  return `<article class="jr${on ? ' open' : ''}${j.id === S.job ? ' cur' : ''}"><button type="button" class="jm" data-jtog="${id}" aria-expanded="${on}"><b>${esc(nameOf(j))}</b><small>${esc([j.phone, j.owner ? j.pname : '', j.prov].filter(Boolean).join(', '))}</small></button><div class="jv"><b>${q.kwp ? VN(q.kwp, 2) + ' kWp' : 'Chưa tính'}</b><small>${q.batt ? `pin ${VN(q.batt, 1)} kWh` : kindN[j.s?.type] ?? j.kind ?? ''}</small></div><div class="jv"><b>${q.total ? money(q.total) : ''}</b><small>${j.paid ? `đã thu ${money(j.paid)}` : q.total ? `hoàn vốn ${yr(q.payback)} năm` : ''}</small></div><div class="jd${late ? ' late' : ''}">${j.next || j.due ? `<b>${esc(j.next || 'Hẹn khách')}</b><small>${j.due ? `${late ? j.due < t ? 'Quá hẹn ' : 'Hôm nay ' : 'Hẹn '}${dmy(j.due)}` : ''}</small>` : `<small>Sửa ${new Date(j.at).toLocaleDateString('vi-VN')}</small>`}</div><select data-jid="${id}" data-jk="status" id="j-status-${id}" data-s="${JOB_ST.indexOf(j.status)}" aria-label="Trạng thái ${esc(nameOf(j))}">${JOB_ST.map(s => `<option ${s === j.status ? 'selected' : ''}>${s}</option>`).join('')}</select><button type="button" class="${j.id === S.job ? 'ghost' : 'cta'} sm jo" data-jopen="${id}">${j.id === S.job ? 'Đang mở' : 'Mở'}</button>
+  ${on ? `<div class="jx"><div class="jf">${fld('next', 'Việc tiếp theo', inp('next'))}${fld('due', 'Ngày hẹn', inp('due', 'type="date"'))}${fld('src', 'Nguồn khách', inp('src', 'list="j-src"'))}${fld('paid', 'Đã thu, đ', inp('paid', 'inputmode="numeric"'))}${fld('note', 'Ghi chú', `<textarea id="j-note-${id}" data-jid="${id}" data-jk="note" rows="2">${esc(j.note ?? '')}</textarea>`)}</div>
+  <div class="j2"><div><h3>Nhật ký</h3><div class="jl"><input id="j-log-${id}" aria-label="Ghi nhật ký" placeholder="Vừa làm gì với khách này" autocomplete="off"><button type="button" class="ghost sm" data-jlog="${id}">Ghi</button></div><ul>${(j.log ?? []).slice(0, 12).map(l => `<li><small>${new Date(l.at).toLocaleDateString('vi-VN')}</small>${esc(l.t)}</li>`).join('')}</ul></div><div><h3>Các bản đã lưu</h3>${j.hist?.length ? `<ul>${j.hist.map((h, i) => `<li><small>${new Date(h.at).toLocaleString('vi-VN', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}</small>${esc(h.why)}, ${VN(h.kwp, 2)} kWp, ${money(h.total)} <button type="button" class="link" data-jver="${id}" data-i="${i}">Mở bản này</button></li>`).join('')}</ul>` : '<p class="hint">Bấm Lưu công trình hoặc xuất file thì có một bản ở đây.</p>'}</div></div>
+  <div class="acts sm">${j.s?.M?.lat != null ? `<a class="ghost sm" href="${pinURL(j.s.M)}" target="_blank" rel="noopener">Xem vị trí</a>` : ''}<button type="button" class="ghost sm" data-jdup="${id}">Nhân bản</button><button type="button" class="ghost sm" data-jform="${id}">Xuất phiếu đầu bài</button><button type="button" class="ghost sm" data-jdel="${id}">Xóa</button></div></div>` : ''}</article>`;
+}
+const loadS = j => { const keep = {tab: S.tab}; S = {...structuredClone(BASE), ...structuredClone(j.s ?? {}), ...keep, job: j.id ?? null}; for (const k of ['owner', 'phone', 'pname']) if (j[k] != null) S[k] = j[k]; S.V ??= {}; S.D ??= {}; S.scenes ??= []; dirty = ''; mSel = null; mMsg = ''; mAsk = 0; bd?.clear(); obsNew = true; sync(); fitKw(); jobKeyAt = jobKey(); getImage(); };
+const getImage = () => { const id = S.job; if (id && !(id in anh.mem)) anhGet(id).then(im => { if (im && S.job === id) render(); }); };
+const reset = (s, tab) => { loadS(s); if (!s.id) blankKey = jobKey(); go(tab); };
+const openJob = (id, s) => { const j = jobGet(id); if (!j) return; keepNow(); if (s) addVer('Trước khi mở bản cũ'); reset(s ? {...j, s} : j, shown.R.n && j.s?.D?.len ? 'thiet-ke' : 'du-toan'); if (s) { jobKeyAt = ''; auto(); } };
+const head = () => { $('open-job').innerHTML = `<b>${esc(S.owner || S.pname || (S.job && jobGet(S.job) ? 'Khách chưa đặt tên' : 'Bản tính nhanh, chưa có tên khách'))}</b>`; };
+// Hộp tạo khách mới. Khách đang mở vẫn nằm trong danh sách, chỉ khi bấm Tạo công trình mới chuyển.
+function newForm() {
+  const seg = (n, l) => `<div class="seg pick" role="radiogroup">${l.map(([v, t], i) => `<label><input type="radio" name="${n}" value="${v}" ${i ? '' : 'checked'}>${t}</label>`).join('')}</div>`, t = (k, l, u, a = '', full) => `<label for="nj-${k}"${full ? ' class="full"' : ''}>${l}<span class="inp"><input id="nj-${k}" name="${k}" autocomplete="off" ${a}>${u ? `<i>${u}</i>` : ''}</span></label>`;
+  $('newj-f').innerHTML = `<div class="nh"><h2>Khách mới</h2><p class="hint">${edited() ? `Công trình ${esc(nameOf(S))} đang mở vẫn được giữ trong danh sách.` : 'Điền phần biết trước, phần còn lại bổ sung sau.'}</p></div><div class="plist nj"><div class="row2">${t('owner', 'Tên khách')}${t('phone', 'Số điện thoại', '', 'type="tel" inputmode="tel"')}${t('pname', 'Địa chỉ công trình', '', '', 1)}${t('link', 'Link Google Maps', '', '', 1)}</div><div><span class="lab">Loại công trình</span>${seg('type', SEG.type())}</div><div><span class="lab">Điện vào nhà</span>${seg('phase', [['auto', 'Chưa rõ'], ['1', '1 pha'], ['3', '3 pha']])}</div>
+  <div class="row2">${t('bill', 'Tiền điện mỗi tháng', 'triệu đồng', 'inputmode="decimal"')}<label for="nj-prov">Nơi lắp<select id="nj-prov" name="prov">${$('prov').innerHTML}</select></label><label for="nj-roofT">Loại mái<select id="nj-roofT" name="roofT">${$('roofT').innerHTML}</select></label>${t('roof', 'Diện tích mái trống', 'm²', 'inputmode="decimal"')}${t('src', 'Nguồn khách', '', 'list="j-src"')}${t('note', 'Ghi chú')}</div></div><div class="acts nf"><button class="cta" value="ok">Tạo công trình</button><button type="button" class="ghost" data-jx="load">Nạp từ phiếu Excel</button><button type="button" class="ghost" data-close="newj">Bỏ</button></div>`;
+  $('nj-prov').value = S.prov; $('j-src').innerHTML = JOB_SRC.map(s => `<option value="${s}">`).join(''); $('newj').showModal(); $('nj-owner').focus();
+}
+$('newj-f').onsubmit = e => { if (e.submitter?.value !== 'ok') return; const v = Object.fromEntries(new FormData(e.target)), b = num(v.bill), p = readLoc(v.link), s = {owner: v.owner.trim().slice(0, 120), phone: v.phone.trim().slice(0, 40), pname: v.pname.trim().slice(0, 200), type: v.type, phase: v.phase, prov: v.prov, roofT: v.roofT, ...(b ? {mode: 'bill', bill: b >= 1000 ? b : b * 1e6} : v.type !== 'home' ? {bill: v.type === 'biz' ? 15e6 : 60e6} : {}), ...(num(v.roof) ? {roof: num(v.roof)} : v.type === 'prod' ? {roof: 1000} : {})}; if (p && !p.err) { s.M = {...p, link: v.link.trim()}; if (v.prov === S.prov) s.prov = nearProv(p.lat, p.lng) || v.prov; } create(s, {src: v.src, note: v.note}); say(p?.err ? 'Đã tạo công trình. Link bản đồ chưa đọc được, dán lại ở tab Thiết kế.' : 'Đã tạo công trình.', p?.err ? 5000 : 2000); };
+function create(s, j) { keepNow(); reset({s}, 'du-toan'); S.job = jid(); jobKeep({...jobOf(), born: Date.now(), ...Object.fromEntries(Object.entries(j ?? {}).filter(([, v]) => v))}); jobKeyAt = jobKey(); keepS(); head(); }
+async function loadForm(f) {
+  const o = await readDauBai(f); if (!o) return say('File này không phải phiếu đầu bài. Lấy mẫu ở tab Công trình, mục Thêm.', 6000);
+  if (![o.S, o.D, o.E, o.j, o.prices].some(x => Object.keys(x).length) && !o.link) return say(o.skip.length ? `Phiếu không đọc được: ${esc(o.skip.join(', '))}.` : 'Phiếu này chưa điền ô nào.', 5000);
+  const s = {...o.S, D: o.D, prices: o.prices}; if (Object.keys(o.E).length) s.D.el = o.E; if (s.kwh != null) s.mode = 'kwh'; else if (s.bill != null) s.mode = 'bill'; if (s.D.edge > 5) delete s.D.edge; const b = BESS[s.D.bessm]; if (b) { s.D.nb = Math.max(1, Math.round((s.batt || b.kwh) / b.kwh)); s.batt = +(s.D.nb * b.kwh).toFixed(3); } if (o.D.faces) s.D.faces = +o.D.faces;
+  if (o.link) { const p = readLoc(o.link); if (p && !p.err) { s.M = {...p, link: o.link}; s.prov ??= nearProv(p.lat, p.lng) || undefined; } else o.skip.push('vị trí Google Maps'); } if (s.prov == null) delete s.prov;
+  $('newj').close(); create(s, o.j); say(o.skip.length ? `Đã nạp phiếu. Chưa nhận: ${esc(o.skip.join(', '))}.` : 'Đã nạp phiếu đầu bài.', o.skip.length ? 6000 : 2000);
+}
+async function giveForm(blank, j) { if (busy) return; busy = true; say('Đang tạo file...', 0); try { const own = !j || j.id === S.job, s = blank ? null : own ? S : {...structuredClone(BASE), ...j.s}, Q = own || blank ? shown.R.quote?.length ? shown.R.quote : shown.E.quote : j.s ? quoteOf(j) : []; const f = await makeDauBai(s, blank ? null : j ?? jobGet(S.job), Q ?? [], s?.prices), ok = await saveFile(f.name, f.blob); say(ok === true ? 'Đã lưu phiếu đầu bài vào máy.' : ok, ok === true ? 2000 : 6000); } catch (e) { console.error(e); say('Chưa tạo được phiếu. Tải lại trang rồi bấm lại.', 6000); } busy = false; }
+// Tính lại báo giá của một công trình khác mà không mở nó ra.
+function quoteOf(j) { const keep = S, sh = shown; try { S = {...structuredClone(BASE), ...structuredClone(j.s), job: null}; sync(); const E = estimate(est(), S.n), R = real(E); return R.n ? R.quote : E.quote; } catch { return []; } finally { S = keep; shown = sh; } }
+async function listDo(k) {
+  $('j-menu').hidden = true; if (k === 'load' || k === 'restore') return $('file-in').click(); if (k === 'sync') return syncAll(); if (k === 'blank') return giveForm(true); if (k === 'bin') { jBin = !jBin; return tabJobs(); }
+  const f = k === 'xlsx' ? await makeList(jobsAll()) : {name: `Cong-trinh-Domi-${today()}.json`, blob: new Blob([JSON.stringify({loai: 'domi-cong-trinh', jobs: jobsAll()})], {type: 'application/json'})}, ok = await saveFile(f.name, f.blob); say(ok === true ? 'Đã lưu file vào máy.' : ok, ok === true ? 2000 : 6000);
+}
 
 // ---------- Xuất file ----------
-let busy = false; const say = t => { const e = $('out-msg'); e.innerHTML = t; e.hidden = !t; }, menu = on => { $('out-list').hidden = !on; $('out-btn').setAttribute('aria-expanded', on); };
+let busy = false; let sayT; const say = (t, ms = 2000) => { const e = $('out-msg'); clearTimeout(sayT); e.innerHTML = t; e.hidden = !t; if (t && ms) sayT = setTimeout(() => { e.hidden = true; }, ms); }, menu = on => { $('out-list').hidden = !on; $('out-btn').setAttribute('aria-expanded', on); };
 async function out(kind) {
-  menu(false); if (busy) return; if (!shown.R.n) return say('Mái chưa đặt được tấm nào nên chưa xuất được file.'); busy = true; $('out-btn').disabled = true; say('Đang tạo file...');
+  menu(false); if (kind === 'dau') return giveForm(false); if (busy) return; if (!shown.R.n) return say('Mái chưa đặt được tấm nào nên chưa xuất được file.', 5000); busy = true; $('out-btn').disabled = true; say('Đang tạo file...', 0);
   try { await new Promise(r => setTimeout(r, 30)); const {R} = shown, xl = kind === 'xlsx' || kind === 'goc';
-    if (!xl && !v3 && !v3bad) { say('Đang dựng hình 3D cho bản vẽ...'); show3(R); for (let i = 0; i < 300 && !v3 && !v3bad; i++) await new Promise(r => setTimeout(r, 50)); }
+    if (!xl && !v3 && !v3bad) { say('Đang dựng hình 3D cho bản vẽ...', 0); show3(R); for (let i = 0; i < 300 && !v3 && !v3bad; i++) await new Promise(r => setTimeout(r, 50)); }
     let f; if (xl) f = await makeXLSX(R, info(), N(), kind === 'goc'); else { if (v3) up3(R); f = await makePDF(R, info(), colOf(R), S.yaw, v3, kind === 'note'); }
-    const ok = await saveFile(f.name, f.blob); say(ok === true ? `Đã lưu <b>${esc(f.name)}</b> vào máy.${kind === 'goc' ? ' Bản nội bộ có giá net, đừng gửi khách.' : kind === 'note' ? ` Mở Domi Note, vào Home, chọn Downloads rồi bấm đúp file này. Muốn đo trên trang Mặt bằng thì đặt tỷ lệ 1:${planScale(R)}.` : ''}` : ok);
-  } catch (e) { console.error(e); say('Chưa tạo được file. Tải lại trang rồi bấm lại giúp tôi.'); }
+    const ok = await saveFile(f.name, f.blob); say(ok === true ? `Đã lưu ${esc(f.name)} vào máy.` : ok, ok === true ? 2000 : 6000); if (ok === true && named()) { keepLocal(); addVer({pdf: 'Xuất bản vẽ', xlsx: 'Xuất báo giá', goc: 'Xuất Excel nội bộ', note: 'Xuất PDF gộp'}[kind]); }
+  } catch (e) { console.error(e); say('Chưa tạo được file. Tải lại trang rồi bấm lại.', 6000); }
   busy = false; $('out-btn').disabled = false; if (v3 && S.tab === 'thiet-ke') v3info();
 }
 
@@ -314,15 +403,27 @@ function render(keep) {
   sync(); const E = estimate(est(), S.n), R = real(E); shown = {E, R};
   for (const s of document.querySelectorAll('main>section')) s.hidden = s.id !== 's-' + S.tab;
   for (const b of document.querySelectorAll('[data-tab]')) { b.setAttribute('aria-selected', b.dataset.tab === S.tab); b.tabIndex = b.dataset.tab === S.tab ? 0 : -1; }
-  segs(); head(); if (S.tab === 'du-toan') tab1(E); if (S.tab === 'hieu-qua') tab2(E, R); if (S.tab === 'thiet-ke' && !keep) tab3(E, R);
-  const X = S.tab === 'thiet-ke' && R.n || S.tab === 'hieu-qua' && S.src === 'real' && R.n ? R : E; $('mini').hidden = !E.panels; $('mini-n').innerHTML = `<b>${VN(X.kwp, 2)} kWp</b><b class="mt">${money(X.cost)}</b><span>${X.n} tấm, hoàn vốn ${yr(X.payback)} năm</span>`; keepS();
+  segs(); head(); if (S.tab === 'cong-trinh') tabJobs(); if (S.tab === 'du-toan') tab1(E); if (S.tab === 'hieu-qua') tab2(E, R); if (S.tab === 'thiet-ke' && !keep) tab3(E, R);
+  const X = S.tab === 'thiet-ke' && R.n || S.tab === 'hieu-qua' && S.src === 'real' && R.n ? R : E; $('job-new').hidden = S.tab === 'cong-trinh'; $('mini').hidden = !E.panels || S.tab === 'cong-trinh'; $('mini-n').innerHTML = `<b>${VN(X.kwp, 2)} kWp</b><b class="mt">${money(X.cost)}</b><span>${X.n} tấm, hoàn vốn ${yr(X.payback)} năm</span>`; keepS(); auto();
 }
 const go = t => { S.tab = t; full(false); render(); scrollTo(0, 0); try { history.replaceState(null, '', '#' + t); } catch {} };
 const setStrs = L => { if (L?.length) S.D.strs = L; else delete S.D.strs; fitKw(); render(); };
 document.addEventListener('click', e => {
-  if (!e.target.closest('.pop')) menu(false); if (!$('v3-tags').hidden && !e.target.closest('.v3-tags,.v3-kit')) layers(false);
+  if (!e.target.closest('.pop')) { menu(false); $('j-menu').hidden = true; } if (!$('v3-tags').hidden && !e.target.closest('.v3-tags,.v3-kit')) layers(false);
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, seg = b.parentElement.dataset.seg, sure = t => { if (b.dataset.sure) return true; b.dataset.sure = 1; b.textContent = t; return false; };
   if (d.tab || d.go) return go(d.tab ?? d.go);
+  if (d.new) return newForm(); if (b.id === 'open-job') return go('cong-trinh'); if (d.close) return $(d.close).close(); if (d.jx) return listDo(d.jx); if (b.id === 'j-more') { const m = $('j-menu'); m.hidden = !m.hidden; return b.setAttribute('aria-expanded', !m.hidden); }
+  if ('jf' in d) { jF = d.jf; jBin = false; tabJobs(); return document.querySelector(`[data-jf="${d.jf}"]`)?.focus(); }
+  if (d.jtog) { jOpen = jOpen === d.jtog ? null : d.jtog; tabJobs(); return document.querySelector(`[data-jtog="${d.jtog}"]`)?.focus(); }
+  if (d.jlog) { const e = $('j-log-' + d.jlog), t = e.value.trim(); if (!t) return e.focus(); const j = jobGet(d.jlog); jobKeep({id: j.id, at: Date.now(), log: [{at: Date.now(), t: t.slice(0, 300)}, ...(j.log ?? [])].slice(0, 60)}); tabJobs(); return $('j-log-' + d.jlog)?.focus(); }
+  if (d.jver) return openJob(d.jver, structuredClone(jobGet(d.jver).hist[+d.i].s));
+  if (d.jdup) { const j = jobGet(d.jdup), id = jid(), {hist, pushed, syn, ...k} = structuredClone(j); jobKeep({...k, id, at: Date.now(), born: Date.now(), owner: `${nameOf(j)} (2)`, s: {...k.s, owner: `${nameOf(j)} (2)`, job: id}, paid: 0, log: []}); anhCopy(j.id, id); jOpen = id; say('Đã nhân bản.'); return tabJobs(); }
+  if (d.jform) return giveForm(false, jobGet(d.jform));
+  if (d.jback) { jobKeep({id: d.jback, gone: 0, at: Date.now()}); say('Đã khôi phục.'); return tabJobs(); } if (d.jkill) { if (!sure('Bấm lần nữa để xóa hẳn')) return; jobsPut(jobsRaw().filter(j => j.id !== d.jkill)); anhDel(d.jkill); return tabJobs(); }
+  if (d.look) { S.look = d.look; render(); return $('r3').scrollIntoView({block: 'start', behavior: 'smooth'}); }
+  if (d.bm) return bd.mode(d.bm); if (d.bz) return d.bz === 'fit' ? bd.fit() : bd.zoom(+d.bz); if (d.bd) { if (d.bd === 'img') return $('img-in').click(); if (d.bd === 'set') return setScale(); mAsk = 0; return bd.clear(); }
+  if (d.obadd) { const R = shown.R, w = Math.min(1.4, R.len / 3), h = Math.min(1.4, R.s / 3); S.D.obs = [...(S.D.obs ?? []), {f: 0, u: +((R.len - w) / 2).toFixed(2), v: +(R.s - h - .3).toFixed(2), w: +w.toFixed(2), d: +h.toFixed(2), h: 1.6, n: 'Bồn nước'}]; obsNew = true; return render(); }
+  if (d.obdel) { S.D.obs = S.D.obs.filter((_, i) => i !== +d.obdel); if (!S.D.obs.length) delete S.D.obs; mSel = null; obsNew = true; return render(); } if (d.nbdel) { S.M.nb = S.M.nb.filter((_, i) => i !== +d.nbdel); mSel = null; return render(); }
   if (d.step) { S.step = d.step; render(); $('s-thiet-ke').querySelector('[data-seg=step] [aria-pressed=true]').focus({preventScroll: true}); return scrollTo(0, 0); }
   if (seg) { const v = seg === 'years' || seg === 'growth' ? +d.v : d.v; if (seg === 'growth') { P.N.growth = v; keepP(); } else S[seg] = v; if (seg === 'type') S.n = null; if (seg === 'look') { full(false); layers(false); } fitKw(); return render(); }
   if (d.way) { const [, , , c, w] = ways3.find(x => x[0] === d.way); S.cover = c; if (S.batt) S.keep = S.batt; S.batt = w; if (!w) { delete S.D.bessm; delete S.D.nb; } S.n = null; delete S.D.strs; fitKw(); render(); return document.querySelector(`[data-way="${d.way}"]`)?.focus(); }
@@ -339,16 +440,15 @@ document.addEventListener('click', e => {
   if (d.scene) return v3?.go(d.scene); if (d.own) return v3?.restore(S.scenes[+d.own]); if (d.del) { S.scenes.splice(+d.del, 1); v3bar(); return render(true); } if (d.v3) return tool3(d.v3);
   if (d.pg) { S.page += +d.pg; render(); return document.querySelector(`[data-pg="${d.pg}"]:not(:disabled)`)?.focus(); }
   if (d.out) return out(d.out); if (b.id === 'out-btn') return menu($('out-list').hidden);
-  if (b.id === 'job-save') return saveJob(); if (b.id === 'job-new') return newJob();
-  if (d.jopen) return openJob(d.jopen); if (d.jdel) { if (!sure('Bấm lần nữa để xóa')) return; jobsPut(jobsAll().filter(j => j.id !== d.jdel)); if (S.job === d.jdel) { S.job = S.sheet = null; } jMsg = 'Đã xóa khỏi máy này. File Google Sheet vẫn còn trong Drive.'; jobs(); return head(); }
-  if (b.id === 'j-save') return saveFile(`Cong-trinh-Domi-${today()}.json`, new Blob([JSON.stringify({loai: 'domi-cong-trinh', jobs: jobsAll()})], {type: 'application/json'})).then(ok => { jMsg = ok === true ? 'Đã lưu file sao lưu.' : ok; jobs(); });
-  if (b.id === 'j-load' || b.id === 'n-load') return $('file-in').click(); if (b.id === 'n-save') return saveNet();
+  if (b.id === 'job-save') return saveJob(); if (b.id === 'job-new') return newForm();
+  if (d.jopen) return openJob(d.jopen); if (d.jdel) { if (!sure('Bấm lần nữa để xóa')) return; if (S.job === d.jdel) { clearTimeout(autoT); reset({s: {prov: S.prov}}, 'cong-trinh'); } jobKeep({id: d.jdel, gone: Date.now()}); say('Đã chuyển vào thùng rác.'); return tabJobs(); }
+  if (b.id === 'n-load') return $('file-in').click(); if (b.id === 'n-save') return saveNet();
   if (d.normOpen) return openNorm(); if (d.common) { delete S.prices[d.common]; render(); return $('p-' + d.common)?.focus(); }
   if (d.det) { nDet.has(d.det) ? nDet.delete(d.det) : nDet.add(d.det); norm(); return $('norm-f').querySelector(`[data-det=${d.det}]`)?.focus(); }
   if (b.id === 'n-reset') { if (!sure('Bấm lần nữa để bỏ mọi giá đã sửa')) return; P = {N: {}, G: {}, H: {}}; keepP(); render(); return norm(); }
 });
-document.querySelector('nav').addEventListener('keydown', e => { const k = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (!k) return; const t = [...document.querySelectorAll('[data-tab]')], i = (t.findIndex(x => x.dataset.tab === S.tab) + k + 3) % 3; go(t[i].dataset.tab); t[i].focus(); });
-document.addEventListener('input', e => {
+document.querySelector('nav').addEventListener('keydown', e => { const k = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (!k) return; const t = [...document.querySelectorAll('[data-tab]')], i = (t.findIndex(x => x.dataset.tab === S.tab) + k + t.length) % t.length; go(t[i].dataset.tab); t[i].focus(); });
+let linkT; document.addEventListener('input', e => {
   const t = e.target, d = t.dataset, none = t.value.trim?.() === '';
   if (t.id === 'bill') { const v = num(t.value); S.mode = 'bill'; S.bill = Math.min(v >= 1000 ? v : v * 1e6, 1e11); S.n = null; sync(); fitKw(); }      // gõ 4 hay 4000000 đều là 4 triệu
   else if (t.id === 'kwh') { S.mode = 'kwh'; S.kwh = Math.min(num(t.value), 5e7); S.n = null; fitKw(); }
@@ -356,14 +456,19 @@ document.addEventListener('input', e => {
   else if (t.id === 'day') S.day = +t.value;
   else if (t.id === 'batt') { S.batt = +t.value; delete S.D.nb; delete S.D.bessm; fitKw(); }
   else if (t.id === 'prov' || t.id === 'roofT') S[t.id] = t.value;
-  else if ('job' in d) { S[t.id] = t.value.slice(0, 120); return render(true); }
+  else if ('job' in d) { S[t.id] = t.value.slice(0, 200); return render(true); }
+  else if (t.id === 'j-q') { jQ = t.value.trim(); return tabJobs(); }
+  else if (d.jk) { const v = d.jk === 'paid' ? num(t.value) : t.value.slice(0, 1000); jobKeep({id: d.jid, [d.jk]: v, at: Date.now()}); if (d.jk === 'status') tabJobs(); return; }
+  else if (t.id === 'm-link') { clearTimeout(linkT); linkT = setTimeout(() => setLink(t.value), 500); return; }
+  else if (d.ob) { const o = S.D.obs?.[+d.ob], k = d.ok; if (!o) return; if (k === 'n') { o.n = t.value; o.h = OBS_N.find(x => x[0] === t.value)[1]; obsNew = true; } else if (k === 'f') o.f = +t.value; else if (none) return; else { o[k] = num(t.value); if (k === 'w' || k === 'd') o[k] = Math.max(.1, o[k]); } S.D.obs = [...S.D.obs]; const f = t.id; render(); return $(f)?.focus(); }
+  else if (d.nb) { S.M.nb = S.M.nb.map((b, i) => i === +d.nb ? {...b, fl: Math.max(1, Math.min(60, Math.round(num(t.value)) || 1))} : b); return render(); }
+  else if (ELK.includes(d.d)) { const el = {...S.D.el}, v = t.tagName === 'SELECT' ? d.d === 'temp' ? +t.value : t.value : num(t.value); if (none || !v) delete el[d.d]; else el[d.d] = v; if (Object.keys(el).length) S.D.el = el; else delete S.D.el; }
   else if (t.id === 'pg') { S.page = +t.value; return render(); }
   else if (d.hs) { if (none) delete P.H[d.hs]; else P.H[d.hs] = num(t.value); keepP(); return render(); }
   else if (d.net) { setG(d.net, none ? {[d.f]: null} : d.f === 'k' ? {k: num(t.value), div: +d.div} : {j: num(t.value)}); return render(); }
   else if (d.adv) { if (none) delete P.N[d.adv]; else P.N[d.adv] = num(t.value); keepP(); return render(); }
   else if (t.id === 'n-sell') { P.N.sell = t.checked ? 1 : 0; keepP(); render(); return norm(); }
   else if (t.id === 'inv-fam') { nFam = t.value; return norm(); }
-  else if (d.jst) { const j = jobsAll().find(x => x.id === d.jst); if (j) { j.status = t.value; j.s.status = t.value; jobKeep(j); if (S.job === j.id) S.status = t.value; jMsg = j.sheet ? 'Đã đổi trên máy này. Mở công trình rồi bấm Lưu công trình để cập nhật Google Sheet.' : ''; jobs(); } return; }
   else if (d.str) { const q = S.D.strs[+d.str]; q[d.sk] = +t.value; fitKw(); render(); return $(t.id)?.focus(); }
   else if (d.d) { const k = d.d, sel = t.tagName === 'SELECT', v = sel ? t.value : num(t.value);
     if (S.V.use && ['dPV', 'dGrid', 'dBack', 'dCT'].includes(k)) { const R = shown.R; Object.assign(S.D, {dPV: R.dPV, dGrid: R.dGrid, dBack: R.dBack, dCT: R.dCT}); S.V.use = false; }
@@ -379,11 +484,15 @@ document.addEventListener('input', e => {
   render();
 });
 document.addEventListener('change', e => { const t = e.target; if (t.matches('[data-net],[data-hs],[data-adv]')) setTimeout(() => $('norm').open && norm()); });
-$('file-in').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; let j = null; try { j = JSON.parse(await f.text()); } catch {}
+$('file-in').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (/\.xlsx$/i.test(f.name)) return loadForm(f); let j = null, m = ''; try { j = JSON.parse(await f.text()); } catch {}
   if (j?.loai === 'domi-gia' && j.G && j.H) { NET = {date: j.date, H0: j.H0, H: j.H, G: j.G}; keepIt(NKEY, NET); P = {N: {...P.N, ...j.N}, G: {}, H: {}}; keepP(); nMsg = `Đã nạp bảng giá, ${Object.keys(j.G).length} dòng.`; render(); }
-  else if (j?.loai === 'domi-cong-trinh' && Array.isArray(j.jobs)) { let k = 0; for (const x of j.jobs) if (x?.id && x.s && x.sum) { const o = jobsAll().find(y => y.id === x.id); if (!o || o.at < x.at) { jobKeep(x); k++; } } jMsg = `Đã nạp ${k} công trình.`; head(); }
-  else nMsg = jMsg = 'File này không phải file bảng giá hay file sao lưu của phần mềm.';
-  if ($('norm').open) norm(); if ($('jobs').open) jobs(); });
+  else if (j?.loai === 'domi-cong-trinh' && Array.isArray(j.jobs)) { let k = 0; for (const x of j.jobs) if (x?.id && x.s && x.sum) { const o = jobsAll().find(y => y.id === x.id); if (!o || o.at < x.at) { jobKeep(x); k++; } } m = `Đã nạp ${k} công trình.`; render(); }
+  else m = nMsg = 'File này không phải của phần mềm.';
+  if ($('norm').open) norm(); else if (m) say(m, 3000); });
+$('img-in').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) setImage(f); });
+document.addEventListener('paste', e => { if (S.tab !== 'thiet-ke' || S.look !== 'bd') return; const f = [...e.clipboardData?.files ?? []].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); setImage(f); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter') { if (e.target.id === 'm-real') { e.preventDefault(); setScale(); } if (e.target.id?.startsWith('j-log-')) { e.preventDefault(); e.target.nextElementSibling.click(); } } if (e.key === 'Escape' && bd?.state.mode) bd.clear(); });
+document.addEventListener('toggle', e => { if (e.target.id === 'el-tab') elOpen = e.target.open; }, true);
 document.addEventListener('focusout', e => { if (e.target.matches('.inp input,[data-price]') && !e.target.closest('dialog') && !('job' in e.target.dataset)) setTimeout(() => { if (!document.activeElement?.matches('.inp input,[data-price]')) render(); else if (S.tab === 'du-toan') tab1(shown.E); }); });
 document.addEventListener('submit', e => { if (!e.target.closest('dialog')) e.preventDefault(); });
 const tip = $('tip'), showTip = e => { const s = e.target.getAttribute?.('data-tip'); tip.hidden = !s; if (!s) return; tip.textContent = s; tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = Math.max(8, e.clientY - tip.offsetHeight - 12) + 'px'; };
@@ -397,8 +506,8 @@ const start = saved => {
   let s = saved?.tab ? saved : load(KEY, null);
   if (s && PVOUT[s.prov] && ROOFS[s.roofT]) S = {...structuredClone(BASE), ...s, V: s.V ?? {}, D: s.D ?? {}, scenes: s.scenes ?? []};
   if (!PANELS[S.D.panel]) delete S.D.panel; if (!STEPS.some(x => x[0] === S.step)) S.step = 'mai';
-  const h = location.hash.slice(1); if (['du-toan', 'hieu-qua', 'thiet-ke'].includes(h)) S.tab = h;
-  { const j = S.job && jobsAll().find(x => x.id === S.job); sync(); if (j) jobKeyAt = (({tab, step, look, page, yaw, src, years, scenes, sheet, ...k}) => JSON.stringify(k))(j.s); fitKw(); }
+  blankKey = keyOf(BASE); const h = location.hash.slice(1); if ($('s-' + h)) S.tab = h;
+  sync(); fitKw(); if (blankKey === keyOf({...structuredClone(BASE)}) && !S.job) { const k = S; S = structuredClone(BASE); sync(); blankKey = jobKey(); S = k; } { const j = S.job && jobGet(S.job); if (j?.s) jobKeyAt = keyOf({...S, ...j.s}); } getImage();
   render(); requestAnimationFrame(() => scrollTo(0, 0));
 };
 const hot = window.claude?.hot; hot?.snapshot?.(() => S);

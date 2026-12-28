@@ -142,7 +142,7 @@ function routes(R, G, D) {
     if (R.n <= 160) strs.forEach(t => runs.push({p: t.ids.map(i => { const q = R.layout[t.f][i]; return G.roof(t.f, q.u + q.w / 2, q.v + q.h / 2, .04); }), c: 'link'}));
     for (const col of ['dc', 'dcn']) { const l = lane[col], {v = [], o} = ext[col], lo = Math.min(l.a, ...v), hi = o ? G.s : Math.max(l.a, ...v); if (hi - lo > 1e-6) runs.push({p: [onL(l, lo), onL(l, hi)], c: col, lane: 1}); if (o) runs.push({p: [onL(l, G.s), onL(l, G.s, HI, 1 - fw), onL(l, Math.min(...o), HI, 1 - fw)], c: col, lane: 1}); }
     for (const col of ['dc', 'dcn']) runs.push({p: drop(lane[col]), c: col, drop: 1});
-    add('dc', 'dc', 'Cáp DC', 'Cable-DC-Red4mm2, Cable-DC-Black4mm2', `${strs.length} chuỗi × 2 dây × 4 mm²`, runs, {pts: best, len: sum / (2 * strs.length), wires: 2 * strs.length, J: [db.u + X.pvp, ze]});
+    add('dc', 'dc', 'Cáp DC', `Cable-DC-Red${R.dcw.s}mm2, Cable-DC-Black${R.dcw.s}mm2`, `${strs.length} chuỗi × 2 dây × ${R.dcw.s} mm²`, runs, {pts: best, len: sum / (2 * strs.length), wires: 2 * strs.length, J: [db.u + X.pvp, ze]});
   }
   // Tiếp địa: từ tủ DB đi cặp cáp DC lên mái, nối vào từng thanh rail; thiết bị gom về một dây xuống cọc.
   { const runs = [], l = lane.pe, on = f => rl.filter(q => q.f === f);
@@ -176,7 +176,7 @@ const panelSig = R => [R.n, R.len, R.s.toFixed(3), R.panel.name, R.f.dir, R.roof
 // Tên của từng tấm để nhớ chỗ đã kéo. Chuỗi tự khai báo mang tên riêng, nên thêm bớt chuỗi khác thì chỗ cũ vẫn giữ.
 const pvKey = (q, f, i) => q.k ?? f + '-' + i;
 // skip: các tấm đang đi cùng nhau, không tính là vướng.
-function panelOK(R, f, i, u, v, skip = [i]) { const p = R.layout[f][i], e = 1e-4; return u >= R.edge - e && v >= R.edge - e && u + p.w <= R.len - R.edge + e && v + p.h <= R.s - R.edge + e && !R.layout[f].some((q, j) => !skip.includes(j) && u < q.u + q.w - e && q.u < u + p.w - e && v < q.v + q.h - e && q.v < v + p.h - e); }
+function panelOK(R, f, i, u, v, skip = [i]) { const p = R.layout[f][i], e = 1e-4; return u >= R.edge - e && v >= R.edge - e && u + p.w <= R.len - R.edge + e && v + p.h <= R.s - R.edge + e && !overObs({u, v, w: p.w, h: p.h}, R.obs, f, .05) && !R.layout[f].some((q, j) => !skip.includes(j) && u < q.u + q.w - e && q.u < u + p.w - e && v < q.v + q.h - e && q.v < v + p.h - e); }
 const groupOK = (R, f, ids, du, dv) => ids.every(i => panelOK(R, f, i, R.layout[f][i].u + du, R.layout[f][i].v + dv, ids));
 // Hút về cạnh tấm bên hoặc mép mái, giữ khe 20 mm. Trả về độ dời của cả nhóm.
 function groupSnap(R, f, ids, du, dv) {
@@ -187,12 +187,12 @@ function groupSnap(R, f, ids, du, dv) {
 // Áp vị trí đã kéo. Đặt hết rồi mới kiểm chồng nhau, vì hai chuỗi có thể đổi chỗ cho nhau.
 // Chuỗi mới khai báo mà bị chuỗi đã kéo chiếm chỗ thì tự tìm chỗ trống gần nhất.
 function movePanels(R, V) {
-  if (V.psig !== panelSig(R) || !V.panels) return R; const old = R.layout.map(l => l.map(q => ({...q}))), moved = new Set(); R.layout = old.map(l => l.map(q => ({...q})));
-  R.layout.forEach((l, f) => l.forEach((q, i) => { const at = V.panels[pvKey(q, f, i)]; if (at) { [q.u, q.v] = at; moved.add(q); } })); if (!moved.size) return R;
+  if (V.psig !== panelSig(R) || !V.panels) { if (!R.strs?.length || !R.obs?.length) return R; V = {...V, panels: {}}; } const old = R.layout.map(l => l.map(q => ({...q}))), moved = new Set(); R.layout = old.map(l => l.map(q => ({...q})));
+  R.layout.forEach((l, f) => l.forEach((q, i) => { const at = V.panels[pvKey(q, f, i)]; if (at) { [q.u, q.v] = at; moved.add(q); } })); if (!moved.size && !R.obs?.length) return R;
   const bad = () => R.layout.some((l, f) => l.some((q, i) => !panelOK(R, f, i, q.u, q.v)));
   if (R.strs?.length && bad()) for (const {f, ids} of stringsOf(R)) { const l = R.layout[f]; if (ids.some(i => moved.has(l[i])) || groupOK(R, f, ids, 0, 0)) continue; let b = null;
     const u0 = Math.min(...ids.map(i => l[i].u)), v0 = Math.min(...ids.map(i => l[i].v)); for (let v = R.edge; v < R.s; v += .1) for (let u = R.edge; u < R.len; u += .1) { const du = u - u0, dv = v - v0, d = Math.hypot(du, dv); if ((!b || d < b[2]) && groupOK(R, f, ids, du, dv)) b = [du, dv, d]; }
     if (b) for (const i of ids) { l[i].u += b[0]; l[i].v += b[1]; } }
-  if (bad()) R.layout = old; return R;
+  if (moved.size && bad()) R.layout = old; return R;
 }
 if (typeof module !== 'undefined') module.exports = {geom, frameOf, stringsOf, poleAt, devices, routes, measure, around, clampDev, hits, panelOK, groupOK, groupSnap, movePanels, panelSig, pvKey, pathLen};

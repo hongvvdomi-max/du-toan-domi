@@ -1,0 +1,139 @@
+// Bản đồ: tọa độ từ link Google Maps, ảnh vệ tinh người dùng dán vào, chỉnh đúng tỷ lệ rồi đặt mái, vật cản, nhà bên cạnh lên đó.
+// Mọi vị trí ghi bằng mét, gốc là giữa ảnh, x sang đông, y xuống nam (bắc ở trên). Kích thước mái luôn lấy từ thiết kế, nên bản đồ, mặt bằng và 3D là một.
+'use strict';
+const TINH = {'Tuyên Quang': [21.82, 105.21], 'Cao Bằng': [22.67, 106.26], 'Lai Châu': [22.39, 103.47], 'Lào Cai': [22.34, 104.15], 'Thái Nguyên': [21.59, 105.84], 'Điện Biên': [21.39, 103.02], 'Lạng Sơn': [21.85, 106.76], 'Sơn La': [21.33, 103.91], 'Phú Thọ': [21.32, 105.4], 'Bắc Ninh': [21.19, 106.07], 'Quảng Ninh': [20.95, 107.08], 'Hà Nội': [21.03, 105.85], 'Hải Phòng': [20.86, 106.68], 'Hưng Yên': [20.65, 106.06], 'Ninh Bình': [20.25, 105.97], 'Thanh Hóa': [19.81, 105.78], 'Nghệ An': [18.67, 105.69], 'Hà Tĩnh': [18.34, 105.91], 'Quảng Trị': [16.82, 107.1], 'Huế': [16.46, 107.59], 'Đà Nẵng': [16.05, 108.21], 'Quảng Ngãi': [15.12, 108.8], 'Gia Lai': [13.98, 108], 'Đắk Lắk': [12.67, 108.04], 'Khánh Hòa': [12.24, 109.19], 'Lâm Đồng': [11.94, 108.44], 'Đồng Nai': [10.95, 106.84], 'Tây Ninh': [11.31, 106.1], 'TP. Hồ Chí Minh': [10.78, 106.7], 'Đồng Tháp': [10.46, 105.63], 'An Giang': [10.37, 105.43], 'Vĩnh Long': [10.25, 105.97], 'Cần Thơ': [10.03, 105.78], 'Cà Mau': [9.18, 105.15]};
+const nearProv = (a, b) => Object.keys(TINH).reduce((m, k) => { const d = Math.hypot(TINH[k][0] - a, (TINH[k][1] - b) * Math.cos(a * Math.PI / 180)); return d < m[1] ? [k, d] : m; }, ['', 9])[0];
+// Đọc tọa độ trong link hoặc dòng chữ "10.77, 106.66". Ưu tiên điểm ghim, sau đó tới giữa màn hình.
+function readLoc(s) {
+  s = String(s ?? '').trim(); if (!s) return null; try { s = decodeURIComponent(s); } catch {}
+  const n = '(-?\\d{1,3}\\.\\d{2,})', m = s.match(new RegExp(`!3d${n}!4d${n}`)) ?? s.match(new RegExp(`[?&](?:q|query|ll|center|destination)=(?:loc:)?${n},\\s*\\+?${n}`)) ?? s.match(new RegExp(`/(?:search|place|dir)/(?:[^@]*/)?${n},\\s*\\+?${n}`)) ?? s.match(new RegExp(`@${n},${n}`)) ?? s.match(new RegExp(`^\\(?${n}\\s*[,; ]\\s*${n}\\)?$`));
+  if (m && Math.abs(m[1]) <= 90 && Math.abs(m[2]) <= 180) return {lat: +m[1], lng: +m[2]};
+  return {err: /goo\.gl|g\.co/.test(s) ? 'Link rút gọn không có tọa độ. Mở link đó trên trình duyệt, đợi bản đồ hiện ra rồi chép link dài ở thanh địa chỉ.' : 'Chưa đọc được tọa độ. Dán link Google Maps dài, hoặc gõ dạng 10.7769, 106.7009.'};
+}
+const mapURL = (M, name) => M?.lat != null ? `https://www.google.com/maps/@${M.lat},${M.lng},60m/data=!3m1!1e3` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name || 'Việt Nam')}`;
+const pinURL = M => `https://www.google.com/maps?q=${M.lat},${M.lng}`;
+
+// ---------- Ảnh: để trong IndexedDB vì nặng, khóa là mã công trình ----------
+const anh = {mem: {}, db: null};
+const anhDB = () => anh.db ??= new Promise((ok, no) => { const q = indexedDB.open('domi-anh', 1); q.onupgradeneeded = () => q.result.createObjectStore('anh'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+const anhDo = (mode, f) => anhDB().then(d => new Promise((ok, no) => { const t = d.transaction('anh', mode), r = f(t.objectStore('anh')); t.oncomplete = () => ok(r.result); t.onerror = () => no(t.error); }));
+const imgOf = url => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = url; });
+async function anhGet(id) { if (!id) return null; if (id in anh.mem) return anh.mem[id]; anh.mem[id] = null; try { const url = await anhDo('readonly', s => s.get(id)); if (url) anh.mem[id] = await imgOf(url); } catch (e) { console.warn(e); } return anh.mem[id]; }
+async function anhPut(id, file) {
+  const src = URL.createObjectURL(file); try { const im = await imgOf(src), k = Math.min(1, 1800 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+    const url = c.toDataURL('image/jpeg', .86); anh.mem[id] = await imgOf(url); try { await anhDo('readwrite', s => s.put(url, id)); } catch (e) { console.warn(e); } return anh.mem[id]; } finally { URL.revokeObjectURL(src); }
+}
+const anhDel = id => { delete anh.mem[id]; return anhDo('readwrite', s => s.delete(id)).catch(() => {}); };
+const anhCopy = async (a, b) => { const im = await anhGet(a); if (im) { anh.mem[b] = im; await anhDo('readwrite', s => s.put(im.src, b)).catch(() => {}); } };
+
+// ---------- Quan hệ giữa nhà và bản đồ ----------
+// û chạy dọc diềm mái trước, sang phải khi đứng trước nhà nhìn vào. n̂ hướng từ diềm trước vào trong.
+const AZ = a => ((Math.atan2(-Math.sin(a), -Math.cos(a)) * 180 / Math.PI) % 360 + 360) % 360;      // hướng mặt trước, độ tính từ bắc
+const huongOf = az => Object.keys(HUONG).reduce((b, k) => { const d = Math.abs((az - HUONG[k][1] + 540) % 360 - 180); return d < b[1] ? [k, d] : b; }, ['N', 999])[0];
+const angOf = h => (180 - HUONG[h ?? 'N'][1]) * Math.PI / 180;
+function houseOn(M, R) {
+  const G = geom(R), a = M?.a ?? angOf(R.huong), c = Math.cos(a), s = Math.sin(a), O = M?.O ?? [-(G.L * c + G.W * s) / 2, -(G.L * s - G.W * c) / 2];
+  return {G, a, O, c, s, to: (x, y) => [O[0] + x * c + y * s, O[1] + x * s - y * c], of: (px, py) => { const X = px - O[0], Y = py - O[1]; return [X * c + Y * s, X * s - Y * c]; }};
+}
+// Những gì mô hình 3D cần: ảnh nền trải đúng chỗ, nhà bên cạnh.
+function siteOf(M, im, R) {
+  if (!M || !M.O) return null; const H = houseOn(M, R), k = M.mpp, q = im && k ? [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, y]) => H.of(x * im.naturalWidth * k / 2, y * im.naturalHeight * k / 2)) : null;
+  return {img: q ? im : null, quad: q, nb: (M.nb ?? []).map(b => { const [x, y] = H.of(b.x, b.y); return {x, y, w: b.w, d: b.d, a: H.a - b.a, h: b.fl * 3.4}; })};
+}
+// Cắt vùng quanh nhà ra ảnh cho trang bản vẽ.
+let sitePic = {};
+function siteImg(M, im, R, ratio) {
+  const H = houseOn(M, R), {G} = H, mid = H.to(G.L / 2, G.W / 2), W = Math.max(26, Math.hypot(G.L, G.W) * 2.3), w = W * Math.max(1, ratio), h = w / ratio, key = [im.src.length, M.mpp, mid, w, h].join();
+  if (sitePic.key === key) return sitePic; const c = document.createElement('canvas'); c.width = 1500; c.height = Math.round(1500 / ratio); const g = c.getContext('2d'), k = 1500 / w, iw = im.naturalWidth * M.mpp * k, ih = im.naturalHeight * M.mpp * k; g.fillStyle = '#e8e4da'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(im, c.width / 2 - mid[0] * k - iw / 2, c.height / 2 - mid[1] * k - ih / 2, iw, ih);
+  return sitePic = {key, url: c.toDataURL('image/jpeg', .86), w, h, mid, H};
+}
+// Hình vẽ nhà, tấm pin, vật cản. P đổi mét ra điểm ảnh. Dùng chung cho màn hình và bản vẽ PDF.
+function siteShapes(R, H, P, M, sel) {
+  const {G} = H, at = (x, y) => P(...H.to(x, y)), poly = (l, o) => `<polygon points="${l.map(p => p.map(v => v.toFixed(1)).join()).join(' ')}" ${o}/>`, two = !G.flat && R.faces === 2, fp = (f, u, v) => at(...G.roof(f, u, v, 0).slice(0, 2)); let g = '';
+  for (const [i, b] of (M?.nb ?? []).entries()) { const c = Math.cos(b.a), s = Math.sin(b.a), q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => P(b.x + x * b.w / 2 * c + y * b.d / 2 * s, b.y + x * b.w / 2 * s - y * b.d / 2 * c)); g += poly(q, `fill="#ffffff" fill-opacity=".35" stroke="#5b6977" stroke-width="${sel === 'nb' + i ? 3 : 1.6}" data-pick="nb${i}"`); const m = P(b.x, b.y); g += T(m[0].toFixed(1), (m[1] + 4).toFixed(1), `Nhà bên, ${b.fl} tầng`, 12, `${MID} ${B6} ${INK} stroke="#fff" stroke-width="4" paint-order="stroke"`); }
+  g += poly([at(0, 0), at(G.L, 0), at(G.L, G.W), at(0, G.W)], `fill="#ffbc51" fill-opacity=".16" stroke="#ff8a00" stroke-width="2.4" data-pick="nha"`); if (two) { const [a, b] = [at(0, G.W / 2), at(G.L, G.W / 2)]; g += LN(...a.map(v => v.toFixed(1)), ...b.map(v => v.toFixed(1)), '#ff8a00', 1.6, 'stroke-dasharray="6 4" pointer-events="none"'); }
+  (R.layout ?? []).forEach((l, f) => l.forEach(q => { g += poly([fp(f, q.u, q.v), fp(f, q.u + q.w, q.v), fp(f, q.u + q.w, q.v + q.h), fp(f, q.u, q.v + q.h)], 'fill="#1d3f73" fill-opacity=".86" stroke="#dbe5f2" stroke-width=".9" pointer-events="none"'); }));
+  (R.obs ?? []).forEach((o, i) => { const f = o.f || 0; if (f >= (G.flat ? 1 : R.faces)) return; g += poly([fp(f, o.u, o.v), fp(f, o.u + o.w, o.v), fp(f, o.u + o.w, o.v + o.d), fp(f, o.u, o.v + o.d)], `fill="#e8e0cf" fill-opacity=".92" stroke="#7a4b12" stroke-width="${sel === 'ob' + i ? 3 : 1.4}" data-pick="ob${i}"`); const m = fp(f, o.u + o.w / 2, o.v + o.d / 2); g += T(m[0].toFixed(1), (m[1] + 4).toFixed(1), o.n, 11.5, `${MID} ${B6} ${INK} stroke="#fff" stroke-width="4" paint-order="stroke" pointer-events="none"`); });
+  return g;
+}
+if (typeof PG !== "undefined") PG.vt = (R, info) => {
+  const X = 36, Y = 92, W = 830, HH = 690, q = info.site(W / HH), k = W / q.w, P = (x, y) => [X + W / 2 + (x - q.mid[0]) * k, Y + HH / 2 + (y - q.mid[1]) * k], M = info.map, step = [1, 2, 5, 10, 20, 50, 100].find(s => s * k > 70) ?? 100, az = AZ(q.H.a), G = q.H.G;
+  const kv = [['Tọa độ', M.lat != null ? `${M.lat.toFixed(5)}, ${M.lng.toFixed(5)}` : 'Chưa nhập'], ['Mặt trước nhìn hướng', `${HUONG[huongOf(az)][0]}, ${VN(az)}°`], ['Chiều dài mái', `${VN(G.L, 2)} m`], ['Chiều sâu nhìn từ trên', `${VN(G.W, 2)} m`], ['Dài theo dốc mỗi mặt', `${VN(R.s, 2)} m`], ['Tấm pin', `${R.n} tấm, ${VN(R.kwp, 2)} kWp`], ...(R.obs?.length ? [['Vật cản trên mái', `${R.obs.length} chỗ`]] : [])];
+  return `<image href="${q.url}" x="${X}" y="${Y}" width="${W}" height="${HH}"/>` + siteShapes(R, q.H, P, M).replace(/ data-pick="\w+"/g, '').replace(/ pointer-events="none"/g, '') + box(X, Y, W, HH, 'fill="none" stroke="#142741"')
+    + box(X + 14, Y + HH - 46, step * k + 24, 34, 'rx="4" fill="#fff"') + LN(X + 26, Y + HH - 20, X + 26 + step * k, Y + HH - 20, '#142741', 4) + T(X + 26 + step * k / 2, Y + HH - 27, `${step} m`, 12.5, `${MID} ${B6} ${INK}`)
+    + `<circle cx="${X + W - 36}" cy="${Y + 40}" r="24" fill="#fff"/><polygon points="${X + W - 36},${Y + 20} ${X + W - 28},${Y + 48} ${X + W - 36},${Y + 42} ${X + W - 44},${Y + 48}" fill="#142741"/>` + T(X + W - 36, Y + 61, 'B', 11, `${MID} ${B7} ${INK}`)
+    + kv.map(([a, b], i) => T(890, 124 + i * 34, a, 13.5, MUTE) + T(1154, 124 + i * 34, b, 13.5, `${B6} ${END} ${INK}`) + LN(890, 134 + i * 34, 1154, 134 + i * 34, '#d5dce4', 1)).join('')
+    + wrapT(890, 134 + kv.length * 34 + 22, `Tỷ lệ theo ${M.cal ? `đoạn đã đo dài ${VN(M.cal, 1)} m trên ảnh` : 'ảnh, chưa kiểm bằng số đo thật'}. Ảnh vệ tinh có thể lệch và cũ, kích thước mái chốt lại khi khảo sát. Ảnh: Google Maps.`, 12.5, 262, MUTE)[0];
+};
+
+// ---------- Màn hình bản đồ ----------
+const MODES = [['mai', 'Chấm mái'], ['vat', 'Vật cản'], ['nha', 'Nhà bên']];
+// on: {edit(o) đổi kích thước mái, map(o) đổi bản đồ, obs(list), pick(sel)}
+function BanDo(stage, on) {
+  const svg = stage.querySelector('svg'), base = stage.querySelector('iframe'), tipE = stage.querySelector('.bd-tip'); let R, M, im, v = null, mode = '', pts = [], cur = null, drag = null, sel = null, live = false, key = '';
+  const LIVE = 156543.03392 / 2 ** 20, size = () => [stage.clientWidth || 600, stage.clientHeight || 420];
+  const P = (x, y) => { const [w, h] = size(); return [w / 2 + (x - v.x) * v.k, h / 2 + (y - v.y) * v.k]; }, Q = e => { const b = svg.getBoundingClientRect(), [w, h] = size(); return [v.x + (e.clientX - b.left - w / 2) / v.k, v.y + (e.clientY - b.top - h / 2) / v.k]; };
+  function fit() { const [w, h] = size(); if (live) return void (v = {x: 0, y: 0, k: 2 / (LIVE * Math.cos(M.lat * Math.PI / 180))}); const H = houseOn(M, R), {G} = H, c = H.to(G.L / 2, G.W / 2); if (im && !M?.O) { v = {x: 0, y: 0, k: Math.min(w / (im.naturalWidth * M.mpp), h / (im.naturalHeight * M.mpp))}; return; } v = {x: c[0], y: c[1], k: Math.min(w, h) / Math.max(12, Math.hypot(G.L, G.W) * 1.7)}; }
+  const say = t => { tipE.textContent = t; tipE.hidden = !t; };
+  const HELP = {do: ['Bấm một đầu thanh tỷ lệ trên ảnh, hoặc đầu cạnh nhà đã đo.', 'Bấm đầu kia.'], mai: ['Bấm góc mái thứ nhất, ở diềm mái phía trước nhà.', 'Bấm góc còn lại của diềm mái đó.', '']};
+  const help = () => { if (mode === 'mai' && pts.length === 2) return say(!geom(R).flat && R.faces === 2 ? 'Bấm một điểm trên đường nóc mái.' : 'Bấm một điểm ở mép mái phía sau.'); say(HELP[mode]?.[pts.length] ?? (mode === 'vat' ? 'Kéo một ô chữ nhật lên chỗ có vật cản trên mái.' : mode === 'nha' ? 'Kéo một ô chữ nhật lên nhà bên cạnh.' : '')); };
+  function draw(preview) {
+    if (!R || !v) return; const [w, h] = size(), H = preview ?? houseOn(M, R), {G} = H; svg.setAttribute('viewBox', `0 0 ${w} ${h}`); let g = '';
+    if (im && M?.mpp && !live) { const a = P(-im.naturalWidth * M.mpp / 2, -im.naturalHeight * M.mpp / 2); g += `<image href="${im.src}" x="${a[0].toFixed(1)}" y="${a[1].toFixed(1)}" width="${(im.naturalWidth * M.mpp * v.k).toFixed(1)}" height="${(im.naturalHeight * M.mpp * v.k).toFixed(1)}" preserveAspectRatio="none"/>`; }
+    else if (!live) { const s = [1, 2, 5, 10, 20, 50].find(s => s * v.k > 26) ?? 100, a = P(Math.floor((v.x - w / 2 / v.k) / s) * s, Math.floor((v.y - h / 2 / v.k) / s) * s); for (let x = a[0]; x < w; x += s * v.k) g += `<path d="M${x.toFixed(1)} 0V${h}" stroke="#d5dce4" stroke-width="1"/>`; for (let y = a[1]; y < h; y += s * v.k) g += `<path d="M0 ${y.toFixed(1)}H${w}" stroke="#d5dce4" stroke-width="1"/>`; }
+    if (!(mode === 'do' || mode === 'mai')) { g += siteShapes(preview ? {...R, layout: preview.keep ? R.layout : []} : R, H, P, M, sel);
+      if (!mode) { const at = (x, y) => P(...H.to(x, y)), hd = (p, k, c) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="9" fill="${c}" stroke="#fff" stroke-width="2.5" data-h="${k}"/>`, top = at(G.L / 2, 0), m = at(G.L / 2, G.W / 2), d = Math.hypot(top[0] - m[0], top[1] - m[1]) || 1, ro = [top[0] + (top[0] - m[0]) / d * 34, top[1] + (top[1] - m[1]) / d * 34]; g += LN(...top.map(x => x.toFixed(1)), ...ro.map(x => x.toFixed(1)), '#ff8a00', 2) + hd(at(G.L, G.W / 2), 'L', '#ff8a00') + hd(at(G.L / 2, G.W), 'W', '#ff8a00') + hd(ro, 'A', '#1d6b3c');
+        const lab = (p, t) => T(p[0].toFixed(1), p[1].toFixed(1), t, 13, `${MID} ${B7} ${INK} stroke="#fff" stroke-width="4" paint-order="stroke" pointer-events="none"`), e = at(G.L / 2, -1.1 * 14 / v.k), r = at(G.L + 26 / v.k, G.W / 2); g += lab([e[0], e[1] + 4], `${VN(G.L, 1)} m`) + lab([r[0], r[1] + 18], `${VN(G.W, 1)} m`); } }
+    const L = [...pts, ...(cur && pts.length ? [cur] : [])].map(p => P(...p)); if (L.length) { if (mode === 'vat' || mode === 'nha') { const q = rect(pts[0], cur ?? pts[0]); g += `<polygon points="${q.map(p => P(...p).map(x => x.toFixed(1)).join()).join(' ')}" fill="#ffbc51" fill-opacity=".4" stroke="#7a4b12" stroke-width="2"/>`; } else { g += L.slice(1).map((p, i) => LN(...L[i].map(x => x.toFixed(1)), ...p.map(x => x.toFixed(1)), '#d01818', 2.4)).join('') + L.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="5" fill="#d01818" stroke="#fff" stroke-width="2"/>`).join(''); } }
+    const st = [1, 2, 5, 10, 20, 50, 100].find(s => s * v.k > 60) ?? 100, y = h - 20, ok = live || !im || M.cal && mode !== 'do'; g += `<g pointer-events="none">` + (ok ? `<rect x="10" y="${y - 22}" width="${(st * v.k + 20).toFixed(1)}" height="30" rx="4" fill="#fff" fill-opacity=".9"/>` + LN(20, y, 20 + st * v.k, y, '#142741', 3) + T(20 + st * v.k / 2, y - 6, `${st} m`, 12, `${MID} ${B6} ${INK}`) : '') + `<circle cx="${w - 26}" cy="26" r="16" fill="#fff" fill-opacity=".9"/><polygon points="${w - 26},13 ${w - 20},33 ${w - 26},29 ${w - 32},33" fill="#142741"/></g>`;
+    svg.innerHTML = g;
+  }
+  const rect = (a, b) => { const H = houseOn(M, R), p = H.of(...a), q = H.of(...b); return [[p[0], p[1]], [q[0], p[1]], [q[0], q[1]], [p[0], q[1]]].map(x => H.to(...x)); };
+  const setMode = m => { mode = mode === m ? '' : m; pts = []; cur = null; sel = null; on.pick(null); help(); draw(); svg.style.cursor = mode ? 'crosshair' : ''; on.mode(mode); };
+  // Kích thước mới của nhà: L dọc nóc, W sâu nhìn từ trên.
+  const dims = (L, W) => { const G = geom(R), n = G.flat ? 1 : R.faces; L = Math.max(2, L); W = Math.max(2, W); return {len: +L.toFixed(2), roof: +(L * W / Math.cos(G.ph)).toFixed(2), n}; };
+  function done3() { const [a, b, c] = pts; let d = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(...d), A = a; if (l < 1) return setMode(''); let u = d.map(x => x / l), dep = (c[0] - a[0]) * u[1] - (c[1] - a[1]) * u[0]; if (dep < 0) { A = b; u = u.map(x => -x); dep = -dep; } if (dep < .5) return setMode('');
+    const G = geom(R), W = !G.flat && R.faces === 2 ? dep * 2 : dep; setMode(''); on.edit({...dims(l, W), O: A, a: Math.atan2(u[1], u[0])}); }
+  function click(p) { pts.push(p); if (mode === 'do' && pts.length === 2) { const d = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]); if (d * v.k < 12) { pts.pop(); return; } say(''); draw(); return on.measure(d); } if (mode === 'mai' && pts.length === 3) return done3(); help(); draw(); }
+  svg.addEventListener('pointerdown', e => {
+    if (!R || e.button) return; svg.setPointerCapture(e.pointerId); const p = Q(e), h = e.target.dataset?.h, k = e.target.dataset?.pick;
+    if (mode === 'vat' || mode === 'nha') { pts = [p]; cur = p; drag = {k: 'rect'}; return; }
+    if (mode) { drag = {k: 'pan', p, c: [e.clientX, e.clientY], click: 1}; return; }
+    if (h) { drag = {k: h, H: houseOn(M, R)}; return; }
+    if (k !== sel && (k ?? null) !== sel) { sel = k && k !== 'nha' ? k : null; on.pick(sel); draw(); }
+    drag = k ? {k: k === 'nha' ? 'move' : k, p, H: houseOn(M, R)} : {k: 'pan', p, c: [e.clientX, e.clientY]};
+  });
+  svg.addEventListener('pointermove', e => {
+    if (!R || !v) return; const p = Q(e); if (!drag) { if (mode && pts.length) { cur = p; draw(); } return; } const {k, H} = drag; drag.on ||= !drag.c || Math.hypot(e.clientX - drag.c[0], e.clientY - drag.c[1]) > 5; if (!drag.on) return;
+    if (k === 'rect') { cur = p; return draw(); }
+    if (k === 'pan') { if (live) { drag.d = [p[0] - drag.p[0], p[1] - drag.p[1]]; svg.style.transform = base.style.translate = `${e.clientX - drag.c[0]}px ${e.clientY - drag.c[1]}px`; svg.style.transform = `translate(${e.clientX - drag.c[0]}px,${e.clientY - drag.c[1]}px)`; return; } v.x -= p[0] - drag.p[0]; v.y -= p[1] - drag.p[1]; return draw(); }
+    if (k === 'move') { drag.M = {...M, a: H.a, O: [H.O[0] + p[0] - drag.p[0], H.O[1] + p[1] - drag.p[1]]}; return draw({...houseOn(drag.M, R), keep: 1}); }
+    if (k === 'A') { const m = H.to(H.G.L / 2, H.G.W / 2); let a = Math.atan2(p[1] - m[1], p[0] - m[0]) - Math.PI / 2; const s = Math.PI / 180; a = Math.round(a / s) * s; const c = Math.cos(a), q = Math.sin(a); drag.M = {...M, a, O: [m[0] - (H.G.L * c + H.G.W * q) / 2, m[1] - (H.G.L * q - H.G.W * c) / 2]}; return draw({...houseOn(drag.M, R), keep: 1}); }
+    if (k === 'L' || k === 'W') { const q = H.of(...p), L = k === 'L' ? Math.max(2, q[0]) : H.G.L, W = k === 'W' ? Math.max(2, q[1]) : H.G.W; drag.e = {...dims(L, W), O: H.O, a: H.a}; const G = {...H.G, L, W}; return draw({...H, G}); }
+    if (k.startsWith('nb')) { const i = +k.slice(2), b = M.nb[i]; drag.nb = M.nb.map((x, j) => j === i ? {...b, x: b.x + p[0] - drag.p[0], y: b.y + p[1] - drag.p[1]} : x); const old = M; M = {...M, nb: drag.nb}; draw(); M = old; return; }
+    if (k.startsWith('ob')) { const i = +k.slice(2), q = H.of(...drag.p), r = H.of(...p); drag.ob = moveObs(R, i, r[0] - q[0], r[1] - q[1]); const old = R; R = {...R, obs: drag.ob, layout: []}; draw(); R = old; }
+  });
+  const up = e => {
+    if (!drag) return; const d = drag; drag = null; const p = Q(e);
+    if (d.k === 'pan') { if (d.click && !d.on) return click(p); if (live && d.d) { svg.style.transform = base.style.translate = ''; const la = M.lat + d.d[1] / 111320, ln = M.lng - d.d[0] / (111320 * Math.cos(M.lat * Math.PI / 180)), H = houseOn(M, R); on.map({lat: +la.toFixed(6), lng: +ln.toFixed(6), a: H.a, O: [H.O[0] + d.d[0], H.O[1] + d.d[1]], nb: (M.nb ?? []).map(b => ({...b, x: b.x + d.d[0], y: b.y + d.d[1]}))}); } return; }
+    if (d.k === 'rect') { const H = houseOn(M, R), a = H.of(...pts[0]), b = H.of(...p), r = {x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), d: Math.abs(a[1] - b[1])}, m = mode; setMode(''); if (r.w < .3 || r.d < .3) return; if (m === 'nha') { const c = H.to(r.x + r.w / 2, r.y + r.d / 2); return on.map({nb: [...(M?.nb ?? []), {x: c[0], y: c[1], w: +r.w.toFixed(2), d: +r.d.toFixed(2), a: H.a, fl: Math.max(1, R.floors)}]}, 'nb'); } const o = obsAt(R, r); return o ? on.obs([...(R.obs ?? []), o], 'ob' + (R.obs?.length ?? 0)) : on.bad('Vật cản phải nằm trên mái.'); }
+    if (d.M) return on.map({a: d.M.a, O: d.M.O}); if (d.e) return on.edit(d.e); if (d.nb) return on.map({nb: d.nb}); if (d.ob) return on.obs(d.ob, d.k); draw();
+  };
+  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', () => { drag = null; svg.style.transform = base.style.translate = ''; draw(); });
+  const zoom = (f, p) => { if (!v || live) return; p ??= [v.x, v.y]; const k = Math.max(1, Math.min(400, v.k * f)); v.x = p[0] + (v.x - p[0]) * v.k / k; v.y = p[1] + (v.y - p[1]) * v.k / k; v.k = k; draw(); };
+  svg.addEventListener('wheel', e => { if (live) return; e.preventDefault(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, Q(e)); }, {passive: false});
+  new ResizeObserver(() => { if (R && stage.clientWidth) { if (live) fit(); draw(); } }).observe(stage);
+  return {
+    show(r, m, image, isLive) { const k = [m?.lat, m?.lng, image?.src?.length, isLive, m?.mpp].join(), first = !v || k !== key && !drag; R = r; M = m; im = image; live = !!isLive; base.hidden = !live; if (live) { const u = `https://maps.google.com/maps?q=${M.lat},${M.lng}&t=k&z=20&hl=vi&output=embed`; if (base.dataset.u !== u) { base.dataset.u = u; base.src = u; } } if (first) { key = k; fit(); } draw(); },
+    mode: setMode, zoom, fit() { fit(); draw(); }, pick(k) { sel = k; draw(); }, get state() { return {mode, sel, v, P, live}; }, clear() { pts = []; cur = null; mode = ''; help(); draw(); on.mode(''); svg.style.cursor = ''; },
+  };
+}
+// Ô chữ nhật nhìn từ trên (x, y trong nhà) đổi thành vật cản trên mặt mái, cắt gọn trong mái.
+const OBS_N = [['Bồn nước', 1.6], ['Giếng trời', .3], ['Tum thang', 2.7], ['Cục nóng', .8], ['Vật cản khác', 1]];
+function obsAt(R, r) {
+  const G = geom(R), c = Math.cos(G.ph), f = !G.flat && R.faces === 2 && r.y + r.d / 2 > G.W / 2 ? 1 : 0; let v = (f ? G.W - r.y - r.d : r.y) / c, d = r.d / c, u = r.x, w = r.w;
+  const u0 = Math.max(0, u), u1 = Math.min(R.len, u + w), v0 = Math.max(0, v), v1 = Math.min(R.s, v + d); if (u1 - u0 < .2 || v1 - v0 < .2) return null;
+  const x = q => +q.toFixed(2); return {f, u: x(u0), v: x(v0), w: x(u1 - u0), d: x(v1 - v0), h: OBS_N[0][1], n: OBS_N[0][0]};
+}
+function moveObs(R, i, dx, dy) { const G = geom(R), c = Math.cos(G.ph), o = R.obs[i], f = o.f || 0, x = q => +q.toFixed(2); return R.obs.map((q, j) => j === i ? {...o, u: x(Math.max(0, Math.min(R.len - o.w, o.u + dx))), v: x(Math.max(0, Math.min(R.s - o.d, o.v + (f ? -dy : dy) / c)))} : q); }
+if (typeof module !== 'undefined') module.exports = {readLoc, nearProv, houseOn, AZ, huongOf, obsAt, moveObs};

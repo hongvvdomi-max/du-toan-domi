@@ -1,11 +1,17 @@
-// Danh sách công trình. Luôn lưu trên máy này. Mở trong Claude và đã nối Google thì mỗi công trình có một file Google Sheet riêng,
-// cộng một file danh sách chung. Thông tin khách không nằm trong mã nguồn.
+// Danh sách công trình: một danh sách chung, mỗi công trình một dòng. Lưu trên máy này và một file Google Sheet chung khi mở trong Claude.
+// Thông tin khách không nằm trong mã nguồn.
 'use strict';
 const JKEY = 'domi-cong-trinh-v2', LKEY = 'domi-file-danh-sach', LIST_NAME = 'Domi Solar, danh sách công trình';
-const JOB_ST = ['Mới tính', 'Đã khảo sát', 'Đã báo giá', 'Đã ký', 'Đang lắp', 'Hoàn thành', 'Dừng'];
-const jobsAll = () => { try { return JSON.parse(localStorage.getItem(JKEY)) ?? []; } catch { return []; } };
-const jobsPut = L => { try { localStorage.setItem(JKEY, JSON.stringify(L)); return true; } catch { return false; } };
-const jobKeep = j => { const L = jobsAll(), i = L.findIndex(x => x.id === j.id); if (i < 0) L.unshift(j); else L[i] = {...L[i], ...j}; return jobsPut(L); };
+const JOB_ST = ['Mới tính', 'Đã khảo sát', 'Đã báo giá', 'Đã ký', 'Đang lắp', 'Hoàn thành', 'Dừng'], JOB_SRC = ['Khách giới thiệu', 'Facebook', 'TikTok', 'Zalo', 'Website', 'Khách cũ', 'Đi thị trường'];
+const TRACK = ['status', 'src', 'next', 'due', 'paid', 'note'];           // phần theo dõi, sửa được cả trên phần mềm lẫn trên Google Sheet
+const jobsRaw = () => { try { return JSON.parse(localStorage.getItem(JKEY)) ?? []; } catch { return []; } };
+const jobsAll = () => jobsRaw().filter(j => !j.gone), jobsGone = () => jobsRaw().filter(j => j.gone), jobGet = id => jobsRaw().find(j => j.id === id);
+// Hết chỗ thì bỏ bớt các bản cũ của những công trình lâu không sửa, không bỏ công trình nào.
+const jobsPut = L => { for (;;) { try { localStorage.setItem(JKEY, JSON.stringify(L)); return true; } catch { const j = L.filter(j => j.hist?.length).sort((a, b) => a.at - b.at)[0]; if (!j) return false; delete j.hist; } } };
+const jobKeep = j => { const L = jobsRaw(), i = L.findIndex(x => x.id === j.id); if (i < 0) L.unshift({born: Date.now(), status: JOB_ST[0], ...j}); else L[i] = {...L[i], ...j}; return jobsPut(L); };
+const trackOf = j => Object.fromEntries(TRACK.map(k => [k, j[k] ?? (k === 'status' ? JOB_ST[0] : k === 'paid' ? 0 : '')]));
+const jobWait = () => jobsRaw().filter(j => (j.gone ?? j.at) > (j.pushed ?? 0) && (!j.gone || j.pushed));            // chưa đưa lên Google Sheet
+const dmy = s => /^\d{4}-\d\d-\d\d$/.test(s ?? '') ? s.split('-').reverse().join('/') : s ?? '', ymd = s => { s = String(s ?? '').trim(); const m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : /^\d{4}-\d\d-\d\d$/.test(s) ? s : ''; };
 
 // ---------- Google Sheet ----------
 const gg = {mcp: null, ask: null};
@@ -24,44 +30,40 @@ const numFmt = (id, r0, r1, c0, c1, pattern = '#,##0') => paint(id, r0, r1, c0, 
 const newSheet = async title => { const f = await callG('Google Drive', 'create_file', {title, contentMimeType: 'application/vnd.google-apps.spreadsheet'}), id = f.id ?? f.fileId ?? f.file?.id; if (!id) throw Error('Google không trả về mã file'); return id; };
 const batch = (spreadsheetId, requests) => callG('Google Sheets', 'update_spreadsheet', {spreadsheetId, requests});
 
-const LISTH = ['Mã', 'Cập nhật', 'Khách hàng', 'Số điện thoại', 'Địa chỉ', 'Loại', 'Công suất, kWp', 'Số tấm', 'Inverter', 'Pin, kWh', 'Vốn, đ', 'Tiết kiệm mỗi năm, đ', 'Hoàn vốn, năm', 'Trạng thái', 'File công trình'];
-const BOMH = ['STT', 'Nhóm', 'Nội dung', 'Đơn vị', 'Số lượng', 'Giá net, đ', 'Hệ số', 'Đơn giá, đ', 'Thành tiền, đ', 'Ghi chú'];
-const T_INFO = 101, T_BOM = 102, T_RUN = 103, T_DO = 104;
-// j: dòng tóm tắt của công trình, R: kết quả thiết kế, đưa ra đúng những gì đang thấy trên màn hình.
-function jobTables(j, R) {
-  const info = [['CÔNG TRÌNH ' + (j.owner || j.pname || j.id), ''], ['Khách hàng', j.owner], ['Số điện thoại', j.phone], ['Địa chỉ', j.pname], ['Nơi lắp', j.prov], ['Loại công trình', j.kind], ['Điện vào nhà', `${R.phase} pha`], ['Tiền điện mỗi tháng, đ', Math.round(j.bill)], ['Điện dùng mỗi tháng, kWh', Math.round(j.kwh)], ['Dùng ban ngày, %', j.day], ['', ''],
-    ['Công suất, kWp', +R.kwp.toFixed(2)], ['Tấm pin', `${R.n} tấm ${R.panel.brand} ${R.panel.model}`], ['Inverter', `${R.units > 1 ? R.units + ' × ' : ''}${R.inv.name}`], ['Pin lưu trữ', R.batt ? `${R.bn > 1 ? R.bn + ' × ' : ''}${R.bess.name}, tổng ${VN(R.batt, 1)} kWh` : 'Không'], ['Sản lượng mỗi năm, kWh', Math.round(R.gen)], ['Vốn, đ', R.total], ['Tiết kiệm mỗi năm, đ', Math.round(R.saving + R.income)], ['Hoàn vốn, năm', R.payback ? +R.payback.toFixed(1) : 'Trên 20'], ['Ghi chú', j.note], ['Cập nhật', new Date().toLocaleString('vi-VN')]];
-  const gname = {}; for (const [t, ids] of GROUPS) for (const id of ids) gname[id] = t;
-  const bom = [BOMH]; for (const [, ids] of GROUPS) for (const id of ids) for (const i of R.items.filter(i => i.g === id)) { const r = bom.length + 1; bom.push([r - 1, gname[id], i.name, i.unit, +i.qty.toFixed(3), i.k, i.j, {f: `=F${r}*G${r}`}, {f: `=E${r}*H${r}`}, i.note]); }
-  for (const q of R.quote.filter(q => q.own)) { const r = bom.length + 1; bom.push([r - 1, 'Điều chỉnh', `Giá riêng của khách: ${q.name}`, 'gói', 1, q.sum - Math.round(q.qty * q.base), 1, {f: `=F${r}*G${r}`}, {f: `=E${r}*H${r}`}, '']); }
-  bom.push(['', '', 'TỔNG CỘNG', '', '', '', '', '', {f: `=SUM(I2:I${bom.length})`}, '']); return {info, bom};
+const T_LIST = 202, TAB = 'Danh sách', LISTH = ['Mã', 'Cập nhật', 'Ngày tạo', 'Khách hàng', 'Số điện thoại', 'Địa chỉ', 'Tỉnh', 'Vị trí bản đồ', 'Loại', 'Công suất, kWp', 'Số tấm', 'Tấm pin', 'Inverter', 'Pin, kWh', 'Vốn, đ', 'Tiết kiệm mỗi năm, đ', 'Hoàn vốn, năm', 'Trạng thái', 'Nguồn khách', 'Việc tiếp theo', 'Ngày hẹn', 'Đã thu, đ', 'Ghi chú', 'at', 'Dữ liệu'];
+const LISTW = [120, 130, 100, 170, 115, 250, 120, 210, 95, 85, 65, 170, 210, 75, 120, 125, 85, 110, 120, 200, 95, 120, 260, 90, 90], T_COL = {status: 17, src: 18, next: 19, due: 20, paid: 21, note: 22};
+const slim = s => { const {scenes, tab, step, look, page, ...k} = s ?? {}; return k; };
+const listRow = j => { const q = j.sum ?? {}, day = t => t ? new Date(t).toLocaleDateString('vi-VN') : '', M = j.s?.M, js = JSON.stringify({s: slim(j.s), sum: q, born: j.born, log: j.log}); return [j.id, new Date(j.at).toLocaleString('vi-VN'), day(j.born), j.owner, j.phone, j.pname, j.prov, M?.lat != null ? pinURL(M) : '', j.kind, q.kwp ? +q.kwp.toFixed(2) : '', q.n ?? '', q.panel ?? '', q.inv ?? '', q.batt || 0, q.total ?? '', q.save ? Math.round(q.save) : '', q.total ? q.payback ? +q.payback.toFixed(1) : 'Trên 20' : '', j.gone ? 'Đã xóa' : j.status, j.src ?? '', j.next ?? '', dmy(j.due), j.paid || 0, j.note ?? '', String(j.gone ?? j.at), js.length < 49000 ? js : '']; };
+const readList = async id => (await callG('Google Sheets', 'get_values', {spreadsheetId: id, range: `'${TAB}'!A1:X3000`})).values ?? [];
+const soft = e => !e?.code || e.code === 'tool_error';            // lỗi do file, khác với lỗi chưa nối hoặc chưa cho phép
+async function setList(id) {
+  const n = LISTH.length, rule = (c, l) => ({setDataValidation: {range: {sheetId: T_LIST, startRowIndex: 1, endRowIndex: 3000, startColumnIndex: c, endColumnIndex: c + 1}, rule: {condition: {type: 'ONE_OF_LIST', values: l.map(userEnteredValue => ({userEnteredValue}))}, showCustomUi: true}}});
+  await batch(id, [{addSheet: {properties: {sheetId: T_LIST, title: TAB, index: 0, gridProperties: {rowCount: 3000, columnCount: n, frozenRowCount: 1, frozenColumnCount: 4}}}}, write(T_LIST, [LISTH]), headFmt(T_LIST, 0, n), numFmt(T_LIST, 1, 3000, 14, 16), numFmt(T_LIST, 1, 3000, 21, 22), rule(17, [...JOB_ST, 'Đã xóa']), ...widths(T_LIST, LISTW), paint(T_LIST, 1, 3000, 17, 23, {backgroundColorStyle: rgb('#fff7e6')}, 'backgroundColorStyle'), {updateDimensionProperties: {range: {sheetId: T_LIST, dimension: 'COLUMNS', startIndex: 23, endIndex: 25}, properties: {hiddenByUser: true}, fields: 'hiddenByUser'}}, {setBasicFilter: {filter: {range: {sheetId: T_LIST, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: n}}}}]);
 }
-async function saveGoogle(j, R) {
-  const {info, bom} = jobTables(j, R), run = [new Date().toLocaleString('vi-VN'), +R.kwp.toFixed(2), R.n, R.inv.name, R.batt || 0, R.total, Math.round(R.saving + R.income), R.payback ? +R.payback.toFixed(1) : 'Trên 20'];
-  const refresh = [{repeatCell: {range: {sheetId: T_BOM, startRowIndex: 0}, cell: {}, fields: 'userEnteredValue,userEnteredFormat'}}, write(T_INFO, info), write(T_BOM, bom), headFmt(T_BOM, 0, BOMH.length), numFmt(T_BOM, 1, bom.length, 5, 6), numFmt(T_BOM, 1, bom.length, 7, 9), paint(T_BOM, bom.length - 1, bom.length, 0, BOMH.length, {textFormat: {bold: true}}, 'textFormat'), {appendCells: {sheetId: T_RUN, rows: rowsOf([run]), fields: 'userEnteredValue'}}];
-  let id = j.sheet;
-  if (id) try { await batch(id, refresh); } catch (e) { if (e?.code && e.code !== 'tool_error') throw e; id = null; }
-  if (!id) {
-    id = await newSheet(`Domi, ${j.owner || j.pname || 'công trình'}, ${VN(R.kwp, 2)} kWp`); const add = (sheetId, title, columnCount, rowCount = 200, frozenRowCount = 1) => ({addSheet: {properties: {sheetId, title, gridProperties: {rowCount, columnCount, frozenRowCount}}}});
-    const todo = ['Khảo sát', 'Gửi báo giá', 'Ký hợp đồng', 'Nhận cọc', 'Giao vật tư', 'Lắp đặt', 'Nghiệm thu', 'Thu đủ tiền'].map(t => [t, 'Chưa làm', '', '', '', '']);
-    await batch(id, [add(T_INFO, 'Thông tin', 2, 60), add(T_BOM, 'Khối lượng nội bộ', BOMH.length), add(T_RUN, 'Các lần tính', 8), add(T_DO, 'Theo dõi', 6),
-      write(T_RUN, [['Lúc', 'Công suất, kWp', 'Số tấm', 'Inverter', 'Pin, kWh', 'Vốn, đ', 'Tiết kiệm mỗi năm, đ', 'Hoàn vốn, năm']]), headFmt(T_RUN, 0, 8), numFmt(T_RUN, 1, 200, 5, 7), write(T_DO, [['Việc', 'Trạng thái', 'Ngày', 'Người làm', 'Số tiền, đ', 'Ghi chú'], ...todo]), headFmt(T_DO, 0, 6), numFmt(T_DO, 1, 200, 4, 5),
-      {setDataValidation: {range: {sheetId: T_DO, startRowIndex: 1, endRowIndex: 200, startColumnIndex: 1, endColumnIndex: 2}, rule: {condition: {type: 'ONE_OF_LIST', values: ['Chưa làm', 'Đang làm', 'Xong'].map(v => ({userEnteredValue: v}))}, showCustomUi: true}}},
-      headFmt(T_INFO, 0, 2), numFmt(T_INFO, 1, 30, 1, 2, '#,##0.##'), paint(T_INFO, 1, 60, 1, 2, {horizontalAlignment: 'LEFT', wrapStrategy: 'WRAP'}, 'horizontalAlignment,wrapStrategy'), ...widths(T_INFO, [210, 420]), ...widths(T_BOM, [44, 200, 320, 70, 80, 110, 60, 110, 130, 260]), ...widths(T_RUN, [150, 110, 80, 220, 80, 120, 150, 110]), ...widths(T_DO, [160, 110, 110, 150, 130, 300])]);
-    try { await batch(id, [{deleteSheet: {sheetId: 0}}]); } catch {}      // bỏ trang trống có sẵn
-    j.sheet = id; jobKeep({id: j.id, sheet: id}); await batch(id, refresh);
-  }
-  await saveList(j, R, id); return id;
+// Tìm file danh sách chung, chưa có thì lập. Trả về {id, rows}.
+async function openList(again) {
+  let id = localStorage.getItem(LKEY);
+  if (!id) { const f = await callG('Google Drive', 'search_files', {query: `title = '${LIST_NAME}' and mimeType = 'application/vnd.google-apps.spreadsheet'`, excludeContentSnippets: true, pageSize: 1}); id = (f.files ?? f.items ?? [])[0]?.id ?? null; }
+  if (!id) { id = await newSheet(LIST_NAME); await setList(id); try { await batch(id, [{deleteSheet: {sheetId: 0}}]); } catch {} localStorage.setItem(LKEY, id); return {id, rows: [LISTH]}; }
+  try { let rows; try { rows = await readList(id); } catch (e) { if (!soft(e)) throw e; await setList(id); rows = [LISTH]; } localStorage.setItem(LKEY, id); return {id, rows}; }
+  catch (e) { if (again || !soft(e)) throw e; localStorage.removeItem(LKEY); return openList(true); }          // file đã bị xóa thì lập lại
 }
-// File danh sách chung: mỗi công trình một dòng, tìm theo mã. Cột Trạng thái chỉ ghi khi đổi từ trong phần mềm.
-async function saveList(j, R, id, again) {
-  let L = localStorage.getItem(LKEY);
-  if (!L) { const f = await callG('Google Drive', 'search_files', {query: `title = '${LIST_NAME}' and mimeType = 'application/vnd.google-apps.spreadsheet'`, excludeContentSnippets: true, pageSize: 1}); L = (f.files ?? f.items ?? [])[0]?.id ?? null; }
-  const T = 201;
-  if (!L) { L = await newSheet(LIST_NAME); await batch(L, [{addSheet: {properties: {sheetId: T, title: 'Công trình', gridProperties: {rowCount: 1000, columnCount: LISTH.length, frozenRowCount: 1}}}}, write(T, [LISTH]), headFmt(T, 0, LISTH.length), numFmt(T, 1, 1000, 10, 12), ...widths(T, [90, 130, 180, 120, 260, 100, 90, 70, 220, 80, 120, 130, 90, 110, 260]), {setBasicFilter: {filter: {range: {sheetId: T, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: LISTH.length}}}}]); try { await batch(L, [{deleteSheet: {sheetId: 0}}]); } catch {} }
-  localStorage.setItem(LKEY, L);
-  const row = [j.id, new Date().toLocaleString('vi-VN'), j.owner, j.phone, j.pname, j.kind, +R.kwp.toFixed(2), R.n, `${R.units > 1 ? R.units + ' × ' : ''}${R.inv.name}`, R.batt || 0, R.total, Math.round(R.saving + R.income), R.payback ? +R.payback.toFixed(1) : 'Trên 20', j.status, sheetURL(id)];
-  try { const v = await callG('Google Sheets', 'get_values', {spreadsheetId: L, range: "'Công trình'!A1:A1000"}), at = (v.values ?? []).findIndex(r => r?.[0] === j.id); await batch(L, at > 0 ? [write(T, [row], at)] : [{appendCells: {sheetId: T, rows: rowsOf([row]), fields: 'userEnteredValue'}}]); }
-  catch (e) { if (again || e?.code && e.code !== 'tool_error') throw e; localStorage.removeItem(LKEY); return saveList(j, R, id, true); }      // file danh sách đã bị xóa thì lập lại
+// Phần theo dõi: ô nào người dùng sửa tay trên Google Sheet mà trên máy chưa sửa thì lấy theo Sheet.
+function mergeTrack(j, r) { const syn = j.syn, out = {}; if (!syn) return out; for (const k of TRACK) { let v = r[T_COL[k]] ?? ''; v = k === 'due' ? ymd(v) : k === 'paid' ? +String(v).replace(/[^\d]/g, '') || 0 : String(v).trim(); if (k === 'status' && !JOB_ST.includes(v)) continue; const mine = trackOf(j)[k]; if (String(v) !== String(syn[k] ?? '') && String(mine) === String(syn[k] ?? '')) out[k] = v; } return out; }
+// only: chỉ đưa một công trình lên. Không có only thì đồng bộ hai chiều cả danh sách.
+async function syncList(only) {
+  const {id, rows} = await openList(), at = {}, add = [], req = [], done = []; rows.forEach((r, i) => { if (i && r?.[0]) at[r[0]] = i; }); let got = 0;
+  if (!only) for (const [k, i] of Object.entries(at)) { const r = rows[i], mine = jobGet(k), t = +r[23] || 0; if (r[17] === 'Đã xóa' || mine && (mine.gone || mine.at >= t)) continue;
+    const v = (await callG('Google Sheets', 'get_values', {spreadsheetId: id, range: `'${TAB}'!Y${i + 1}:Y${i + 1}`})).values?.[0]?.[0]; let d; try { d = JSON.parse(v); } catch { continue; }
+    const j = {...d, id: k, at: t, pushed: t, owner: r[3] ?? '', phone: r[4] ?? '', pname: r[5] ?? '', prov: r[6] ?? '', kind: r[8] ?? ''}; for (const f of TRACK) { const x = r[T_COL[f]] ?? ''; j[f] = f === 'due' ? ymd(x) : f === 'paid' ? +String(x).replace(/[^\d]/g, '') || 0 : f === 'status' && !JOB_ST.includes(x) ? JOB_ST[0] : String(x); } j.syn = trackOf(j); jobKeep(j); got++; }
+  for (const j0 of only ? [jobGet(only)].filter(Boolean) : jobsRaw()) { let j = j0; const i = at[j.id]; if (j.gone && !i) continue; if (i) { const m = mergeTrack(j, rows[i]); if (Object.keys(m).length) { jobKeep({id: j.id, ...m, at: Date.now()}); j = jobGet(j.id); got++; } if (!only && (j.pushed ?? 0) >= (j.gone ?? j.at)) continue; req.push(write(T_LIST, [listRow(j)], i)); } else add.push(listRow(j)); done.push([j.id, j.gone ?? j.at, trackOf(j)]); }
+  if (add.length) req.push({appendCells: {sheetId: T_LIST, rows: rowsOf(add), fields: 'userEnteredValue'}});
+  for (let i = 0; i < req.length; i += 40) await batch(id, req.slice(i, i + 40)); for (const [k, pushed, syn] of done) jobKeep({id: k, pushed, syn}); return {id, sent: done.length, got};
 }
-const googleSays = e => ({server_not_connected: 'Tài khoản Claude của bạn chưa nối Google Drive và Google Sheets. Vào phần Connectors để nối, rồi bấm lại.', denied: 'Bạn chưa cho phép trang này dùng Google Sheet.', rate_limited: 'Google đang bận. Chờ một phút rồi bấm lại.'})[e?.code] ?? 'Chưa ghi được Google Sheet. Bản lưu trên máy vẫn còn, bấm lại để thử tiếp.';
+const googleSays = e => ({server_not_connected: 'Tài khoản Claude của bạn chưa nối Google Drive và Google Sheets. Vào phần Connectors để nối rồi bấm lại.', denied: 'Bạn chưa cho phép trang này dùng Google Sheet.', rate_limited: 'Google đang bận. Chờ một phút rồi bấm lại.'})[e?.code] ?? 'Chưa ghi được Google Sheet. Bấm Đồng bộ để thử lại.';
+// Danh sách ra file Excel, dùng khi không nối Google.
+async function makeList(L) {
+  await need('exceljs.min.js'); const wb = new ExcelJS.Workbook(), w = wb.addWorksheet('Danh sách', {views: [{state: 'frozen', ySplit: 1, xSplit: 4}]}), n = LISTH.length - 2; w.columns = LISTW.slice(0, n).map(x => ({width: x / 7.2})); w.addRow(LISTH.slice(0, n)); for (const j of L) w.addRow(listRow(j).slice(0, n));
+  w.getRow(1).eachCell(c => { c.font = {bold: true, color: {argb: 'FFFFFFFF'}}; c.fill = {type: 'pattern', pattern: 'solid', fgColor: {argb: 'FF102541'}}; c.alignment = {wrapText: true, vertical: 'middle'}; }); w.getRow(1).height = 32; for (const c of [15, 16, 22]) w.getColumn(c).numFmt = '#,##0'; w.autoFilter = {from: {row: 1, column: 1}, to: {row: 1, column: n}};
+  return {name: `Danh-sach-cong-trinh-${today()}.xlsx`, blob: new Blob([await wb.xlsx.writeBuffer()], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})};
+}

@@ -2,7 +2,7 @@
 'use strict';
 const TAGS = [
   ['nha', 'Nhà và mái', '#b9bfc4'], ['pv', 'Tấm pin', '#1d3f73'], ['rail', 'Rail, khung đỡ', '#8f9aa3'], ['inv', 'Inverter', '#005bac'], ['tu', 'Tủ điện', '#ff6b00'],
-  ['bess', 'Pin lưu trữ', '#6b7785'], ['mang', 'Máng cáp', '#a6b1b9'], ['dc', 'Cáp DC', LOOK.dc], ['grid', 'Cáp AC GRID', LOOK.grid], ['back', 'Cáp AC Backup', LOOK.back], ['ct', 'Cáp CT, BMS', LOOK.ct], ['pe', 'Tiếp địa', LOOK.pe], ['luoi', 'Công tơ, điện lưới', LOOK.luoi], ['nt', 'Đèn, nội thất', '#e8c26a'],
+  ['bess', 'Pin lưu trữ', '#6b7785'], ['mang', 'Máng cáp', '#a6b1b9'], ['dc', 'Cáp DC', LOOK.dc], ['grid', 'Cáp AC GRID', LOOK.grid], ['back', 'Cáp AC Backup', LOOK.back], ['ct', 'Cáp CT, BMS', LOOK.ct], ['pe', 'Tiếp địa', LOOK.pe], ['luoi', 'Công tơ, điện lưới', LOOK.luoi], ['nt', 'Đèn, nội thất', '#e8c26a'], ['nen', 'Ảnh nền, nhà bên', '#7d8f6b'],
 ];
 
 const SCENES = [['all', 'Tổng thể'], ['plan', 'Mặt bằng mái'], ['xray', 'Đường dây'], ['inv', 'Cụm inverter'], ['main', 'Tủ Tổng']];
@@ -26,7 +26,7 @@ function View3D(stage, on) {
   const cell = tex(256, 512, (g, w, h) => { g.fillStyle = '#dfe6ee'; g.fillRect(0, 0, w, h); g.fillStyle = '#14305c'; g.fillRect(4, 4, w - 8, h - 8); g.strokeStyle = '#5f7fae'; g.lineWidth = 1.4; g.beginPath(); for (let i = 1; i < 6; i++) { const x = 4 + (w - 8) * i / 6; g.moveTo(x, 4); g.lineTo(x, h - 4); } for (let i = 1; i < 24; i++) { const y = 4 + (h - 8) * i / 24; g.moveTo(4, y); g.lineTo(w - 4, y); } g.stroke(); g.strokeStyle = '#c3d0e2'; g.lineWidth = 4; g.beginPath(); g.moveTo(4, h / 2); g.lineTo(w - 4, h / 2); g.stroke(); });
   const ribs = tex(128, 8, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); for (let i = 0; i < 4; i++) { const x = i * 32; g.fillStyle = '#c9c9c9'; g.fillRect(x + 20, 0, 4, h); g.fillStyle = '#ececec'; g.fillRect(x + 8, 0, 3, h); } }, true);
   const tiles = tex(128, 128, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); for (let r = 0; r < 4; r++) for (let c = -1; c < 5; c++) { const x = c * 32 + (r % 2) * 16, y = r * 32; const q = g.createLinearGradient(x, 0, x + 32, 0); q.addColorStop(0, '#c8c8c8'); q.addColorStop(.4, '#fff'); q.addColorStop(1, '#d6d6d6'); g.fillStyle = q; g.fillRect(x, y, 32, 32); g.fillStyle = '#9d9d9d'; g.fillRect(x, y + 28, 32, 4); } }, true);
-  const fade = tex(256, 256, (g, w) => { const q = g.createRadialGradient(w / 2, w / 2, w * .2, w / 2, w / 2, w / 2); q.addColorStop(0, '#fff'); q.addColorStop(1, '#000'); g.fillStyle = q; g.fillRect(0, 0, w, w); }), ground = new T3.MeshStandardMaterial({color: hex('#d3d6d2'), roughness: 1, transparent: true, alphaMap: fade, depthWrite: false});
+  const fade = tex(256, 256, (g, w) => { const q = g.createRadialGradient(w / 2, w / 2, w * .2, w / 2, w / 2, w / 2); q.addColorStop(0, '#fff'); q.addColorStop(1, '#000'); g.fillStyle = q; g.fillRect(0, 0, w, w); }), shade = new T3.ShadowMaterial({opacity: .28, depthWrite: false}), ground = new T3.MeshStandardMaterial({color: hex('#d3d6d2'), roughness: 1, transparent: true, alphaMap: fade, depthWrite: false});
   const edgeMat = new T3.LineBasicMaterial({color: hex('#5b5348'), transparent: true, opacity: .55});
   const edgeSoft = new T3.LineBasicMaterial({color: hex('#5b5348'), transparent: true, opacity: .3, depthWrite: false});
   // ----- Khối cơ bản -----
@@ -86,7 +86,7 @@ function View3D(stage, on) {
     w([[0, 0, 0], [L, 0, 0], [L, 0, H], [0, 0, H]]); w(right.map(([y, z]) => [L, y, z])); w([[L, W, 0], [0, W, 0], [0, W, back], [L, W, back]]); w(right.map(([y, z]) => [0, y, z]).reverse());
     for (let f = 1; f < R.floors; f++) add('nha', box(L - .1, W - .1, .12, L / 2, W / 2, f * fh - .12), mat('#d9d0bf'), {edge: 1});
     add('nha', box(L + .5, W + .5, .12, L / 2, W / 2, -.12), mat('#c9c4b8'));
-    openings();
+    openings(); onRoof();
     if (flat) {
       add('nha', box(L, W, .15, L / 2, W / 2, H - .15), mat(color), {edge: 1});
       const lip = mat(tint(LOOK.wall, .96)), hL = G.leg >= 1.2 ? .9 : .25;      // tường lan can
@@ -96,6 +96,18 @@ function View3D(stage, on) {
       for (let f = 0; f < R.faces; f++) { const p = [[0, 0], [L, 0], [L, G.s], [0, G.s]].map(([u, v]) => G.roof(f, u, v, .012)); add('nha', quad(f ? p.reverse() : p, f ? [[0, G.s / k], [L / k, G.s / k], [L / k, 0], [0, 0]] : [[0, 0], [L / k, 0], [L / k, G.s / k], [0, G.s / k]]), rm, {edge: 1}); }
       if (two) add('nha', box(L, .22, .05, L / 2, W / 2, H + rise - .02), mat(tint(color, .85)));
     }
+  }
+  // Vật cản đứng thẳng trên mái, chân ăn xuống mặt mái dốc.
+  function onRoof() {
+    for (const o of R.obs ?? []) { const f = o.f || 0; if (f >= (G.flat ? 1 : R.faces)) continue; const P = [[o.u, o.v], [o.u + o.w, o.v], [o.u + o.w, o.v + o.d], [o.u, o.v + o.d]].map(([u, v]) => G.flat ? [u, v * Math.cos(G.ph), G.H] : G.roof(f, u, v, 0)), X = P.map(p => p[0]), Y = P.map(p => p[1]), Z = P.map(p => p[2]), x = (Math.min(...X) + Math.max(...X)) / 2, y = (Math.min(...Y) + Math.max(...Y)) / 2, w = Math.max(...X) - Math.min(...X), d = Math.max(...Y) - Math.min(...Y), lo = Math.min(...Z), hi = Math.max(...Z);
+      if (/bồn/i.test(o.n)) { const r = Math.min(w, d) / 2 * .92, b = Math.max(.3, hi - lo + .25), st = mat('#8f9aa3', {metalness: .4}); for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add('nha', box(.06, .06, b, x + a * r * .7, y + c * r * .7, lo), st); add('nha', box(r * 1.7, r * 1.7, .05, x, y, lo + b), st); const g = new T3.CylinderGeometry(r, r, o.h * .86, 28); g.rotateX(Math.PI / 2); g.translate(x, y, lo + b + .05 + o.h * .43); add('nha', g, mat('#c5ced6', {metalness: .55, roughness: .35}), {edge: 1}); const t = new T3.CylinderGeometry(r * .3, r * .96, o.h * .14, 28); t.rotateX(Math.PI / 2); t.translate(x, y, lo + b + .05 + o.h * .93); add('nha', t, mat('#b3bec7', {metalness: .55, roughness: .35})); }
+      else { const sky = /giếng/i.test(o.n), tum = /tum/i.test(o.n); add('nha', box(w, d, o.h + hi - lo, x, y, lo), mat(sky ? '#f4f1ea' : tum ? LOOK.wall : '#cfd3d2'), {edge: 1}); if (sky) add('nha', box(w * .9, d * .9, .05, x, y, hi + o.h), mat('#a9c9d4', {roughness: .15, metalness: .2})); if (tum) add('nha', box(w + .3, d + .3, .12, x, y, hi + o.h), mat(tint(LOOK.wall, .9)), {edge: 1}); } }
+  }
+  // Ảnh vệ tinh trải đúng tỷ lệ làm nền, nhà bên cạnh là khối xám.
+  let photo3 = null;
+  function siteAround() {
+    const s = R.map3; if (!s) return; if (s.quad) { if (photo3?.im !== s.img) { photo3?.m.map.dispose(); const t = new T3.Texture(s.img); t.encoding = T3.sRGBEncoding; t.anisotropy = 8; t.needsUpdate = true; photo3 = {im: s.img, m: new T3.MeshBasicMaterial({map: t, side: T3.DoubleSide})}; } const e = add('nen', quad(s.quad.map(p => [...p, -.125]), [[0, 0], [1, 0], [1, 1], [0, 1]]), photo3.m, {cast: false}); e.renderOrder = -1; const sh = add('nen', quad(s.quad.map(p => [...p, -.115])), shade, {cast: false}); sh.renderOrder = -.5; }
+    for (const b of s.nb) { const g = new T3.BoxGeometry(b.w, b.d, b.h); g.rotateZ(b.a); g.translate(b.x, b.y, b.h / 2 - .1); add('nen', g, mat('#d8d9d6'), {edge: 1}); }
   }
   function openings() {
     const old = parts.nha.userData.op; if (old) { parts.nha.remove(old); old.traverse(e => e.geometry?.dispose()); } const o = new T3.Group(); parts.nha.userData.op = o; parts.nha.add(o);
@@ -175,7 +187,7 @@ function View3D(stage, on) {
   function build() {
     if (root) { scene.remove(root); free(root); } root = new T3.Group(); scene.add(root); parts = {}; picks = []; wires = []; pvMesh = [];
     G = geom(R); D = devices(R, V, G); T = routes(R, G, D);
-    const r = Math.hypot(G.L, G.W, G.top), c = [G.L / 2, G.W / 2, G.top / 2]; const gr = new T3.CircleGeometry(r * 1.9, 72); gr.translate(c[0], c[1], -.13); const e = new T3.Mesh(gr, ground); e.receiveShadow = true; root.add(e);
+    const r = Math.hypot(G.L, G.W, G.top), c = [G.L / 2, G.W / 2, G.top / 2]; const gr = new T3.CircleGeometry(r * 1.9, 72); gr.translate(c[0], c[1], -.13); const e = new T3.Mesh(gr, ground); e.receiveShadow = true; root.add(e); siteAround();
     sun.position.set(c[0] + r * .5, c[1] - r * .9, r * 1.6); sun.target.position.set(...c); const s = sun.shadow.camera; s.left = s.bottom = -r * .8; s.right = s.top = r * .8; s.near = .1; s.far = r * 4; s.updateProjectionMatrix();
     house(); interior(); panels(); for (const q of D) { const o = component(q); o.userData.id = q.id; seat(o, q); group(q.tag).add(o); } cables(); look();
   }
