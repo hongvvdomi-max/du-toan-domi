@@ -73,17 +73,34 @@ if (typeof PG !== "undefined") PG.vt = (R, info) => {
     + wrapT(890, 134 + kv.length * 34 + 22, `Tỷ lệ theo ${M.cal ? `đoạn đã đo dài ${VN(M.cal, 1)} m trên ảnh` : 'ảnh, chưa kiểm bằng số đo thật'}. Ảnh vệ tinh có thể lệch và cũ, kích thước mái chốt lại khi khảo sát. Ảnh: Google Maps.`, 12.5, 262, MUTE)[0];
 };
 
+// ---------- Đo kích thước, dùng chung cho bản đồ và 3D ----------
+// Số đo mặc định bằng mm, viết liền không dấu ngăn cách.
+const DIM = {u: 'mm'}, dimText = d => DIM.u === 'mm' ? `${Math.round(d * 1000)} mm` : `${VN(d, 2)} m`;
+// a, b: điểm trên màn hình. d: chiều dài thật. now: đoạn đang kéo.
+function dimLine(a, b, d, now) {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L * 6, ny = (b[0] - a[0]) / L * 6, f = x => x.toFixed(1), tick = p => LN(f(p[0] - nx), f(p[1] - ny), f(p[0] + nx), f(p[1] + ny), '#c4116a', 2.2), up = ny > 0 ? -1 : 1, x = (a[0] + b[0]) / 2 + nx * 2.4 * up, y = (a[1] + b[1]) / 2 + ny * 2.4 * up;
+  return `<g pointer-events="none">` + LN(f(a[0]), f(a[1]), f(b[0]), f(b[1]), '#fff', 4.6) + LN(f(a[0]), f(a[1]), f(b[0]), f(b[1]), '#c4116a', 2, now ? 'stroke-dasharray="6 4"' : '') + tick(a) + tick(b) + T(f(x), f(y + 4.5), dimText(d), 14, `${MID} ${B7} fill="#a30d57" stroke="#fff" stroke-width="4.5" paint-order="stroke"`) + '</g>';
+}
+const dimDot = p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="5.5" fill="#fff" stroke="#c4116a" stroke-width="2.4" pointer-events="none"/>`;
+
 // ---------- Màn hình bản đồ ----------
 const MODES = [['mai', 'Chấm mái'], ['vat', 'Vật cản'], ['nha', 'Nhà bên']];
 // on: {edit(o) đổi kích thước mái, map(o) đổi bản đồ, obs(list), pick(sel)}
 function BanDo(stage, on) {
-  const svg = stage.querySelector('svg'), base = stage.querySelector('iframe'), tipE = stage.querySelector('.bd-tip'); let R, M, im, adr = null, v = null, mode = '', pts = [], cur = null, drag = null, sel = null, live = false, key = '', no = [], slide = false, pick = {on: new Set(), ghost: null, sel: null};
+  const svg = stage.querySelector('svg'), base = stage.querySelector('iframe'), tipE = stage.querySelector('.bd-tip'); let R, M, im, adr = null, dims = [], v = null, mode = '', pts = [], cur = null, drag = null, sel = null, live = false, key = '', no = [], slide = false, pick = {on: new Set(), ghost: null, sel: null};
   const LIVE = 156543.03392 / 2 ** 20, size = () => [stage.clientWidth || 600, stage.clientHeight || 420];
   const P = (x, y) => { const [w, h] = size(); return [w / 2 + (x - v.x) * v.k, h / 2 + (y - v.y) * v.k]; }, Q = e => { const b = svg.getBoundingClientRect(), [w, h] = size(); return [v.x + (e.clientX - b.left - w / 2) / v.k, v.y + (e.clientY - b.top - h / 2) / v.k]; };
   function fit() { const [w, h] = size(); const H = houseOn(M, R), {G} = H, c = H.to(G.L / 2, G.W / 2); if (live) return void (v = {x: adr ? c[0] : 0, y: adr ? c[1] : 0, k: 2 / (LIVE * Math.cos((adr ?? M).lat * Math.PI / 180))}); if (im && !M?.O) { v = {x: 0, y: 0, k: Math.min(w / (im.naturalWidth * M.mpp), h / (im.naturalHeight * M.mpp))}; return; } v = {x: c[0], y: c[1], k: Math.min(w, h) / Math.max(12, Math.hypot(G.L, G.W) * 1.7)}; }
   // Có tọa độ: bản đồ luôn đứng giữa khung, dời tức là đổi tọa độ. Chỉ có địa chỉ: chưa biết tọa độ nên trượt cả khung Google Maps.
-  const pinned = () => live && !adr, moveLoc = ([x, y], H = houseOn(M, R), O = [H.O[0] + x, H.O[1] + y]) => on.map({lat: +(M.lat + y / 111320).toFixed(6), lng: +(M.lng - x / (111320 * Math.cos(M.lat * Math.PI / 180))).toFixed(6), a: H.a, O, nb: (M.nb ?? []).map(b => ({...b, x: b.x + x, y: b.y + y}))});
+  const pinned = () => live && !adr, moveLoc = ([x, y], H = houseOn(M, R), O = [H.O[0] + x, H.O[1] + y]) => { dims = dims.map(d => d.map(p => [p[0] + x, p[1] + y])); on.map({lat: +(M.lat + y / 111320).toFixed(6), lng: +(M.lng - x / (111320 * Math.cos(M.lat * Math.PI / 180))).toFixed(6), a: H.a, O, nb: (M.nb ?? []).map(b => ({...b, x: b.x + x, y: b.y + y}))}); };
   function home() { if (pinned()) { const H = houseOn(M, R), c = H.to(H.G.L / 2, H.G.W / 2); return Math.hypot(...c) > .2 ? moveLoc([-c[0], -c[1]], H) : undefined; } fit(); draw(); }
+  // Đo: bắt dính vào góc mái, đường nóc, góc tấm pin, vật cản, nhà bên nếu con trỏ ở gần.
+  function snap(p) {
+    const H = houseOn(M, R), {G} = H, C = [], fp = (f, u, w) => H.to(...G.roof(f, u, w, 0).slice(0, 2)); if (!no.includes('nha')) { for (const x of [0, G.L]) for (const y of !G.flat && R.faces === 2 ? [0, G.W / 2, G.W] : [0, G.W]) C.push(H.to(x, y)); for (const o of R.obs ?? []) if ((o.f || 0) < (G.flat ? 1 : R.faces)) for (const [a, b] of [[0, 0], [o.w, 0], [o.w, o.d], [0, o.d]]) C.push(fp(o.f || 0, o.u + a, o.v + b)); }
+    if (!no.includes('pv')) (R.layout ?? []).forEach((l, f) => { for (const q of l) for (const [a, b] of [[0, 0], [q.w, 0], [q.w, q.h], [0, q.h]]) C.push(fp(f, q.u + a, q.v + b)); });
+    if (!no.includes('nb')) for (const b of M?.nb ?? []) { const c = Math.cos(b.a), s = Math.sin(b.a); for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) C.push([b.x + x * b.w / 2 * c + y * b.d / 2 * s, b.y + x * b.w / 2 * s - y * b.d / 2 * c]); }
+    let r = 11 / v.k, z = p; for (const c of C) { const d = Math.hypot(c[0] - p[0], c[1] - p[1]); if (d < r) { r = d; z = c; } } return z;
+  }
   const say = t => { tipE.textContent = t; tipE.hidden = !t; };
   const HELP = {do: ['Bấm một đầu thanh tỷ lệ trên ảnh, hoặc đầu cạnh nhà đã đo.', 'Bấm đầu kia.'], mai: ['Bấm góc mái thứ nhất, ở diềm mái phía trước nhà.', 'Bấm góc còn lại của diềm mái đó.', '']};
   const help = () => { if (mode === 'mai' && pts.length === 2) return say(!geom(R).flat && R.faces === 2 ? 'Bấm một điểm trên đường nóc mái.' : 'Bấm một điểm ở mép mái phía sau.'); say(HELP[mode]?.[pts.length] ?? (mode === 'vat' ? 'Kéo một ô chữ nhật lên chỗ có vật cản trên mái.' : mode === 'nha' ? 'Kéo một ô chữ nhật lên nhà bên cạnh.' : '')); };
@@ -94,17 +111,18 @@ function BanDo(stage, on) {
     if (!(mode === 'do' || mode === 'mai')) { g += siteShapes(preview ? {...R, layout: preview.keep ? R.layout : []} : R, H, P, M, sel, no, pick);
       if (!mode && !M?.lock && !no.includes('nha')) { const at = (x, y) => P(...H.to(x, y)), hd = (p, k, c) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="9" fill="${c}" stroke="#fff" stroke-width="2.5" data-h="${k}"/>`, top = at(G.L / 2, 0), m = at(G.L / 2, G.W / 2), d = Math.hypot(top[0] - m[0], top[1] - m[1]) || 1, ro = [top[0] + (top[0] - m[0]) / d * 34, top[1] + (top[1] - m[1]) / d * 34]; g += LN(...top.map(x => x.toFixed(1)), ...ro.map(x => x.toFixed(1)), '#ff8a00', 2) + (slide ? '' : hd(at(G.L, G.W / 2), 'L', '#ff8a00') + hd(at(G.L / 2, G.W), 'W', '#ff8a00')) + hd(ro, 'A', '#1d6b3c');
         const lab = (p, t) => T(p[0].toFixed(1), p[1].toFixed(1), t, 13, `${MID} ${B7} ${INK} stroke="#fff" stroke-width="4" paint-order="stroke" pointer-events="none"`), e = at(G.L / 2, -1.1 * 14 / v.k), r = at(G.L + 26 / v.k, G.W / 2); if (G.L * v.k > 60) g += lab([e[0], e[1] + 4], `${VN(G.L, 1)} m`) + lab([r[0], r[1] + 18], `${VN(G.W, 1)} m`); } }
-    const L = [...pts, ...(cur && pts.length ? [cur] : [])].map(p => P(...p)); if (L.length) { if (mode === 'vat' || mode === 'nha') { const q = rect(pts[0], cur ?? pts[0]); g += `<polygon points="${q.map(p => P(...p).map(x => x.toFixed(1)).join()).join(' ')}" fill="#ffbc51" fill-opacity=".4" stroke="#7a4b12" stroke-width="2"/>`; } else { g += L.slice(1).map((p, i) => LN(...L[i].map(x => x.toFixed(1)), ...p.map(x => x.toFixed(1)), '#d01818', 2.4)).join('') + L.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="5" fill="#d01818" stroke="#fff" stroke-width="2"/>`).join(''); } }
+    if (mode !== 'mai') for (const [a, b] of dims) g += dimLine(P(...a), P(...b), Math.hypot(b[0] - a[0], b[1] - a[1])); if (mode === 'kc') { if (pts.length && cur) g += dimLine(P(...pts[0]), P(...cur), Math.hypot(cur[0] - pts[0][0], cur[1] - pts[0][1]), 1); if (cur ?? pts[0]) g += dimDot(P(...(cur ?? pts[0]))); }
+    const L = mode === 'kc' ? [] : [...pts, ...(cur && pts.length ? [cur] : [])].map(p => P(...p)); if (L.length) { if (mode === 'vat' || mode === 'nha') { const q = rect(pts[0], cur ?? pts[0]); g += `<polygon points="${q.map(p => P(...p).map(x => x.toFixed(1)).join()).join(' ')}" fill="#ffbc51" fill-opacity=".4" stroke="#7a4b12" stroke-width="2"/>`; } else { g += L.slice(1).map((p, i) => LN(...L[i].map(x => x.toFixed(1)), ...p.map(x => x.toFixed(1)), '#d01818', 2.4)).join('') + L.map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="5" fill="#d01818" stroke="#fff" stroke-width="2"/>`).join(''); } }
     const st = [1, 2, 5, 10, 20, 50, 100].find(s => s * v.k > 60) ?? 100, y = h - 20, ok = live || !im || M.cal && mode !== 'do'; g += `<g pointer-events="none">` + (ok ? `<rect x="10" y="${y - 22}" width="${(st * v.k + 20).toFixed(1)}" height="30" rx="4" fill="#fff" fill-opacity=".9"/>` + LN(20, y, 20 + st * v.k, y, '#142741', 3) + T(20 + st * v.k / 2, y - 6, `${st} m`, 12, `${MID} ${B6} ${INK}`) : '') + `<g transform="translate(${w - 26} ${w < 560 ? 112 : 26})"><circle r="16" fill="#fff" fill-opacity=".9"/><polygon points="0,-13 6,7 0,3 -6,7" fill="#142741"/></g></g>`;
     svg.innerHTML = g;
   }
   const rect = (a, b) => { const H = houseOn(M, R), p = H.of(...a), q = H.of(...b); return [[p[0], p[1]], [q[0], p[1]], [q[0], q[1]], [p[0], q[1]]].map(x => H.to(...x)); };
   const setMode = m => { mode = mode === m ? '' : m; pts = []; cur = null; sel = null; on.pick(null); help(); draw(); svg.style.cursor = mode ? 'crosshair' : ''; on.mode(mode); };
   // Kích thước mới của nhà: L dọc nóc, W sâu nhìn từ trên.
-  const dims = (L, W) => { const G = geom(R), n = G.flat ? 1 : R.faces; L = Math.max(2, L); W = Math.max(2, W); return {len: +L.toFixed(2), roof: +(L * W / Math.cos(G.ph)).toFixed(2), n}; };
+  const roofDims = (L, W) => { const G = geom(R), n = G.flat ? 1 : R.faces; L = Math.max(2, L); W = Math.max(2, W); return {len: +L.toFixed(2), roof: +(L * W / Math.cos(G.ph)).toFixed(2), n}; };
   function done3() { const [a, b, c] = pts; let d = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(...d), A = a; if (l < 1) return setMode(''); let u = d.map(x => x / l), dep = (c[0] - a[0]) * u[1] - (c[1] - a[1]) * u[0]; if (dep < 0) { A = b; u = u.map(x => -x); dep = -dep; } if (dep < .5) return setMode('');
-    const G = geom(R), W = !G.flat && R.faces === 2 ? dep * 2 : dep; setMode(''); on.edit({...dims(l, W), O: A, a: Math.atan2(u[1], u[0])}); }
-  function click(p) { pts.push(p); if (mode === 'do' && pts.length === 2) { const d = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]); if (d * v.k < 12) { pts.pop(); return; } say(''); draw(); return on.measure(d); } if (mode === 'mai' && pts.length === 3) return done3(); help(); draw(); }
+    const G = geom(R), W = !G.flat && R.faces === 2 ? dep * 2 : dep; setMode(''); on.edit({...roofDims(l, W), O: A, a: Math.atan2(u[1], u[0])}); }
+  function click(p) { if (mode === 'kc') { p = snap(p); if (pts.length) { if (Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) > .002) { dims.push([pts[0], p]); pts = []; } } else pts = [p]; cur = null; draw(); return on.dims?.(); } pts.push(p); if (mode === 'do' && pts.length === 2) { const d = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]); if (d * v.k < 12) { pts.pop(); return; } say(''); draw(); return on.measure(d); } if (mode === 'mai' && pts.length === 3) return done3(); help(); draw(); }
   svg.addEventListener('pointerdown', e => {
     if (!R || e.button) return; svg.setPointerCapture(e.pointerId); const p = Q(e), h = e.target.dataset?.h, k = e.target.dataset?.pick;
     if (mode === 'vat' || mode === 'nha') { pts = [p]; cur = p; drag = {k: 'rect'}; return; }
@@ -119,7 +137,7 @@ function BanDo(stage, on) {
     drag = k && !(M?.lock && !k.startsWith('ob')) ? {k: k === 'nha' ? 'move' : k, p, H: houseOn(M, R)} : {k: 'pan', p, c: [e.clientX, e.clientY]};
   });
   svg.addEventListener('pointermove', e => {
-    if (!R || !v) return; const p = Q(e); if (!drag) { if (mode && pts.length) { cur = p; draw(); } return; } const {k, H} = drag; drag.on ||= !drag.c || Math.hypot(e.clientX - drag.c[0], e.clientY - drag.c[1]) > 5; if (!drag.on) return;
+    if (!R || !v) return; const p = Q(e); if (!drag) { if (mode === 'kc') { cur = snap(p); draw(); } else if (mode && pts.length) { cur = p; draw(); } return; } const {k, H} = drag; drag.on ||= !drag.c || Math.hypot(e.clientX - drag.c[0], e.clientY - drag.c[1]) > 5; if (!drag.on) return;
     if (k === 'rect') { cur = p; return draw(); }
     if (k === 'box') { const b = svg.getBoundingClientRect(); drag.b = [e.clientX - b.left, e.clientY - b.top]; draw(); svg.insertAdjacentHTML('beforeend', `<rect x="${Math.min(drag.a[0], drag.b[0])}" y="${Math.min(drag.a[1], drag.b[1])}" width="${Math.abs(drag.a[0] - drag.b[0])}" height="${Math.abs(drag.a[1] - drag.b[1])}" fill="#ffb000" fill-opacity=".15" stroke="#ffb000" stroke-width="1.5"/>`); return; }
     if (k === 'pv') { if (!drag.go) { drag.go = 1; on.mark(); } const a = H.of(...drag.p), b = H.of(...p), q = R.layout[drag.f].find(q => q.id === drag.id); drag.o ??= [q.u, q.v]; const ids = R.layout[drag.f].flatMap((q, i) => pick.on.has(q.id) ? [i] : []), L = dragPV(R, drag.f, ids, drag.o[0] + b[0] - a[0] - q.u, drag.o[1] + (drag.f ? a[1] - b[1] : b[1] - a[1]) / Math.cos(geom(R).ph) - q.v); if (L) on.put(L); say(L ? '' : 'Vướng vật khác hoặc ra ngoài mép'); return draw(); }
@@ -127,7 +145,7 @@ function BanDo(stage, on) {
     if (k === 'slide') { const d = [(e.clientX - drag.c[0]) / v.k, (e.clientY - drag.c[1]) / v.k]; if (pinned()) { drag.d = d; base.style.translate = `${e.clientX - drag.c[0]}px ${e.clientY - drag.c[1]}px`; return; } drag.M = {...M, a: H.a, O: [H.O[0] - d[0], H.O[1] - d[1]]}; v.x = drag.v0.x - d[0]; v.y = drag.v0.y - d[1]; return draw({...houseOn(drag.M, R), keep: 1}); }
     if (k === 'move') { drag.M = {...M, a: H.a, O: [H.O[0] + p[0] - drag.p[0], H.O[1] + p[1] - drag.p[1]]}; return draw({...houseOn(drag.M, R), keep: 1}); }
     if (k === 'A') { const m = H.to(H.G.L / 2, H.G.W / 2); let a = Math.atan2(p[1] - m[1], p[0] - m[0]) - Math.PI / 2; const s = Math.PI / 180; a = Math.round(a / s) * s; drag.M = {...M, ...turnMap(M, R, a)}; return draw({...houseOn(drag.M, R), keep: 1}); }
-    if (k === 'L' || k === 'W') { const q = H.of(...p), L = k === 'L' ? Math.max(2, q[0]) : H.G.L, W = k === 'W' ? Math.max(2, q[1]) : H.G.W; drag.e = {...dims(L, W), O: H.O, a: H.a}; const G = {...H.G, L, W}; return draw({...H, G}); }
+    if (k === 'L' || k === 'W') { const q = H.of(...p), L = k === 'L' ? Math.max(2, q[0]) : H.G.L, W = k === 'W' ? Math.max(2, q[1]) : H.G.W; drag.e = {...roofDims(L, W), O: H.O, a: H.a}; const G = {...H.G, L, W}; return draw({...H, G}); }
     if (k.startsWith('nb')) { const i = +k.slice(2), b = M.nb[i]; drag.nb = M.nb.map((x, j) => j === i ? {...b, x: b.x + p[0] - drag.p[0], y: b.y + p[1] - drag.p[1]} : x); const old = M; M = {...M, nb: drag.nb}; draw(); M = old; return; }
     if (k.startsWith('ob')) { const i = +k.slice(2), q = H.of(...drag.p), r = H.of(...p); drag.ob = moveObs(R, i, r[0] - q[0], r[1] - q[1]); const old = R; R = {...R, obs: drag.ob, layout: []}; draw(); R = old; }
   });
@@ -148,7 +166,7 @@ function BanDo(stage, on) {
   new ResizeObserver(() => { if (R && stage.clientWidth) { if (live) fit(); draw(); } }).observe(stage);
   return {
     show(r, m, image, isLive, hid = [], sl = false) { no = hid; slide = sl; adr = isLive?.q ? isLive : null; const k = [m?.lat, m?.lng, image?.src?.length, adr?.q ?? isLive, m?.mpp].join(), first = !v || k !== key && !drag; R = r; M = m; im = image; live = !!isLive; base.hidden = !live; if (live) { base.classList.toggle('adr', !!adr); if (!adr) base.style.translate = ''; const u = `https://maps.google.com/maps?q=${adr ? encodeURIComponent(adr.q) : `${M.lat},${M.lng}`}&t=k&z=20&hl=vi&output=embed`; if (base.dataset.u !== u) { base.dataset.u = u; base.src = u; } } if (first) { key = k; fit(); } looks(); draw(); },
-    mode: setMode, zoom, setSel(o) { pick = o; draw(); }, fit() { fit(); draw(); }, home, pick(k) { sel = k; draw(); }, get state() { return {mode, sel, v, P, live}; }, clear() { pts = []; cur = null; mode = ''; help(); draw(); on.mode(''); svg.style.cursor = ''; },
+    mode: setMode, zoom, setSel(o) { pick = o; draw(); }, fit() { fit(); draw(); }, home, pick(k) { sel = k; draw(); }, get state() { return {mode, sel, v, P, live}; }, dims: {list: () => dims.map(([a, b]) => ({d: Math.hypot(b[0] - a[0], b[1] - a[1])})), del(i) { i == null ? dims = [] : dims.splice(i, 1); if (i == null) pts = []; if (R && v) draw(); }}, clear() { pts = []; cur = null; mode = ''; help(); draw(); on.mode(''); svg.style.cursor = ''; },
   };
 }
 // Ô chữ nhật nhìn từ trên (x, y trong nhà) đổi thành vật cản trên mặt mái, cắt gọn trong mái.

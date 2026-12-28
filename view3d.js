@@ -219,7 +219,22 @@ function View3D(stage, on) {
 
   // ----- Vẽ và nhãn -----
   let ask = 0; const draw = () => { if (!ask) ask = requestAnimationFrame(() => { ask = 0; paint(); }); };
-  function paint() { if (!root || !canvas.width) return; clip(); gl.render(scene, cam); tags(); }
+  function paint() { if (!root || !canvas.width) return; clip(); gl.render(scene, cam); tags(); dimsDraw(); }
+  // ----- Đo kích thước: bấm hai điểm, bắt dính vào góc gần con trỏ -----
+  let rule = false, dims = [], dimA = null, dimC = null; const dimE = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); dimE.setAttribute('class', 'v3-lead'); dimE.setAttribute('aria-hidden', 'true'); stage.insertBefore(dimE, labels.nextSibling);
+  const toPx = p => { const q = p.clone().project(cam); return q.z > 1 ? null : [(q.x + 1) / 2 * canvas.clientWidth, (1 - q.y) / 2 * canvas.clientHeight]; };
+  function dimsDraw() {
+    let g = ''; const seg = (a, b, now) => { const p = toPx(a), q = toPx(b); if (p && q) g += dimLine(p, q, a.distanceTo(b), now); }; for (const [a, b] of dims) seg(a, b); if (rule) { if (dimA && dimC) seg(dimA, dimC, 1); const p = (dimC ?? dimA) && toPx(dimC ?? dimA); if (p) g += dimDot(p); } if (dimE.innerHTML || g) dimE.innerHTML = g;
+  }
+  // Góc mái, chân tường, góc tấm pin. Các khối khác (tủ, inverter, vật cản, máng) lấy đỉnh của chính khối bị bấm trúng.
+  const roofCorners = () => { const z = [], two = !G.flat && R.faces === 2; for (const x of [0, G.L]) { for (const y of [0, G.W]) z.push(V3(x, y, 0)); z.push(V3(...G.roof(0, x, 0, 0)), V3(...G.roof(0, x, G.s, 0))); if (two) z.push(V3(...G.roof(1, x, 0, 0))); if (G.flat) z.push(V3(x, 0, G.H), V3(x, G.W, G.H)); } return z; };
+  function dimPoint(e) {
+    aim(e); const seen = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; }, h = ray.intersectObject(root, true).find(x => x.object.isMesh && seen(x.object)), b = canvas.getBoundingClientRect(), m = [e.clientX - b.left, e.clientY - b.top], px = h ? h.distance * Math.tan(cam.fov * Math.PI / 360) * 2 / canvas.clientHeight : 0, C = roofCorners(), k = h && h.instanceId != null && pvMesh.indexOf(h.object) < 2 && pvMesh.includes(h.object) ? pvIndex[h.instanceId] : null;
+    if (parts.pv?.visible !== false) R.layout.forEach((l, f) => { for (const q of l) for (const [x, y] of [[0, 0], [q.w, 0], [q.w, q.h], [0, q.h]]) C.push(V3(...G.roof(f, q.u + x, q.v + y, lift(R)))); });
+    if (h && !k) { const o = h.object, a = o.geometry.attributes.position, X = o.matrixWorld.clone(); if (h.instanceId != null) { const I = new T3.Matrix4(); o.getMatrixAt(h.instanceId, I); X.multiply(I); } if (a.count < 3000) for (let i = 0; i < a.count; i++) C.push(V3().fromBufferAttribute(a, i).applyMatrix4(X)); }
+    let r = e.pointerType === 'touch' ? 20 : 11, z = h?.point ?? null; for (const c of C) { if (h && c.distanceTo(h.point) > px * 45) continue; const q = toPx(c), d = q ? Math.hypot(q[0] - m[0], q[1] - m[1]) : 1e9; if (d < r - .01) { r = d; z = c; } } return z;
+  }
+  function dimTap(e) { const p = dimPoint(e); if (!p) return; if (!dimA) dimA = p; else if (p.distanceTo(dimA) > .002) { dims.push([dimA, p]); dimA = null; } dimC = null; draw(); on.dims?.(); }
   const clip = () => { const r = Math.hypot(G.L, G.W, G.top), d = cam.position.distanceTo(V3(G.L / 2, G.W / 2, G.top / 2)); cam.near = Math.max(.05, (d - r * .75) * .6); cam.far = d + r * 4; cam.updateProjectionMatrix(); };
   // Nhãn: spots tìm điểm neo và chướng ngại, arrange chọn chỗ thoáng nhất quanh điểm neo. Dùng chung cho màn hình và ảnh xuất ra bản vẽ.
   // mode 1: chỉ tên ngắn. mode 2: thêm quy cách, khối lượng.
@@ -301,7 +316,7 @@ function View3D(stage, on) {
   const overHouse = e => { aim(e); return parts.nha.visible && ray.intersectObjects(parts.nha.children, true).some(h => h.object.isMesh); };
   const movable = () => sel && (sel.dev || sel.pvs?.size || sel.ob != null || sel.rail != null || WAYS[sel.route]);
   stage.addEventListener('pointerdown', e => {
-    if (e.target !== canvas || !root) return; cancelAnimationFrame(anim); down = {x: e.clientX, y: e.clientY}; if (e.button || !e.isPrimary) return; if (e.shiftKey) { ctl.enabled = false; drag = {box: boxAt(e), b0: boxAt(e)}; canvas.setPointerCapture?.(e.pointerId); return; } const h = hit(e);
+    if (e.target !== canvas || !root) return; cancelAnimationFrame(anim); down = {x: e.clientX, y: e.clientY}; if (e.button || !e.isPrimary || rule) return; if (e.shiftKey) { ctl.enabled = false; drag = {box: boxAt(e), b0: boxAt(e)}; canvas.setPointerCapture?.(e.pointerId); return; } const h = hit(e);
     if (mapOn && parts.nen?.visible && !same(h) && !h && !overHouse(e)) { aim(e); const p = flatHit(-.12); if (p) { ctl.enabled = false; drag = {map: p}; canvas.setPointerCapture?.(e.pointerId); return; } }
     if (!movable() || !same(h)) return; ctl.enabled = false; aim(e);
     if (h.dev) { const q = D.find(x => x.id === h.dev), p = wallHit(q.w, true); drag = {dev: h.dev, du: p ? q.u - p.u : 0, dz: p ? q.z - p.z : 0, w: q.w}; }
@@ -312,6 +327,7 @@ function View3D(stage, on) {
     canvas.setPointerCapture?.(e.pointerId); canvas.focus({preventScroll: true});
   }, true);
   stage.addEventListener('pointermove', e => {
+    if (rule && !drag) { if (e.pointerType === 'mouse' && !e.buttons && root && e.target === canvas) { dimC = dimPoint(e); canvas.style.cursor = 'crosshair'; draw(); } return; }
     if (!drag) { if (e.pointerType === 'mouse' && !e.buttons && root && e.target === canvas) { const h = hit1(e); canvas.style.cursor = same(h) ? 'move' : h ? 'pointer' : 'grab'; } return; }
     if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4 && !drag.on) return; if (!drag.on) { if (!drag.map && !drag.box) keepUndo(); drag.on = true; } aim(e); let ok = false;
     if (drag.map) { const p = flatHit(-.12); if (p) { drag.d = [p.x - drag.map.x, p.y - drag.map.y]; parts.nen.position.set(...drag.d, 0); draw(); } return; }
@@ -323,7 +339,7 @@ function View3D(stage, on) {
     else { const p = roofHit(drag.pv[0]); if (p) { const [f, i] = drag.pv, q = R.layout[f][i]; ok = placePV(f, p[0] + drag.du - q.u, p[1] + drag.dz - q.v); if (ok) { V.use = true; panels(); T = routes(R, G, D, V.way); cables(); look(); } } }
     outline(!ok); draw(); on.live?.(T, ok);
   });
-  const stop = e => { if (down && !drag?.on && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && e.target === canvas && e.type === 'pointerup' && (!drag || !drag.on)) { if (drag?.box || !drag) select(hit(e), e.shiftKey || e.ctrlKey || e.metaKey); else if (drag.pv) select(hit(e), e.ctrlKey || e.metaKey); } down = null; if (!drag) return; const g = drag, moved = drag.on, by = drag.map && drag.d; drag = null; ctl.enabled = true; if (g.box) { frame(); if (moved) on.pickMany?.(inBox(g.b0, g.box), e.ctrlKey || e.metaKey); return; } if (g.ob != null) { if (g.obs) on.obs?.(g.obs); return; } if (by) return on.slide?.(...by); if (moved) { relayout(true); on.moved?.(); } };
+  const stop = e => { if (down && !drag?.on && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && e.target === canvas && e.type === 'pointerup' && (!drag || !drag.on)) { if (rule) dimTap(e); else if (drag?.box || !drag) select(hit(e), e.shiftKey || e.ctrlKey || e.metaKey); else if (drag.pv) select(hit(e), e.ctrlKey || e.metaKey); } down = null; if (!drag) return; const g = drag, moved = drag.on, by = drag.map && drag.d; drag = null; ctl.enabled = true; if (g.box) { frame(); if (moved) on.pickMany?.(inBox(g.b0, g.box), e.ctrlKey || e.metaKey); return; } if (g.ob != null) { if (g.obs) on.obs?.(g.obs); return; } if (by) return on.slide?.(...by); if (moved) { relayout(true); on.moved?.(); } };
   addEventListener('pointerup', stop); addEventListener('pointercancel', stop);
   canvas.addEventListener('keydown', e => {
     const a = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]}[e.key]; if (e.ctrlKey || e.metaKey) return; if (!a && !'+=-'.includes(e.key)) return; e.preventDefault(); if (!a) return zoom(e.key === '-' ? 1.2 : 1 / 1.2);
@@ -346,8 +362,9 @@ function View3D(stage, on) {
 
   return {
     update(r, v, c) {                    // gọi mỗi khi số liệu đổi
-      const s = JSON.stringify([r.len, r.s, r.faces, r.roofT, r.type, r.floors, r.floorH, r.leg]), first = !root, fresh = s !== shape; R = r; V = v; color = c; shape = s; ghostM = null; build(); outline(); if (first) resize(); if (fresh) { if (!SCENES.some(q => q[0] === current)) current = 'all'; if (first) { hide = new Set(on.hide?.(current) ?? []); look(); } fly(view(current), true); }
+      const s = JSON.stringify([r.len, r.s, r.faces, r.roofT, r.type, r.floors, r.floorH, r.leg]), first = !root, fresh = s !== shape; R = r; V = v; color = c; shape = s; ghostM = null; if (fresh) { dims = []; dimA = dimC = null; } build(); outline(); if (first) resize(); if (fresh) { if (!SCENES.some(q => q[0] === current)) current = 'all'; if (first) { hide = new Set(on.hide?.(current) ?? []); look(); } fly(view(current), true); }
     },
+    ruler(v) { rule = v; dimA = dimC = null; canvas.style.cursor = v ? 'crosshair' : ''; draw(); }, dims: {list: () => dims.map(([a, b]) => ({d: a.distanceTo(b), ngang: Math.hypot(b.x - a.x, b.y - a.y), cao: Math.abs(b.z - a.z)})), draw, del(i) { i == null ? dims = [] : dims.splice(i, 1); if (i == null) dimA = dimC = null; draw(); }},
     go, zoom, setSel(q) { sel = q; outline(); draw(); }, ghost, resize, fit: () => fly(view(SCENES.some(s => s[0] === current) ? current : 'all')),
     restore(s) { current = s.id; xray = s.xray; labelMode = s.labels === true ? 1 : +s.labels || 0; hide = new Set(s.hide); cables(); look(); fly(s.cam); },
     save: () => ({cam: {pos: cam.position.toArray().map(x => +x.toFixed(2)), target: ctl.target.toArray().map(x => +x.toFixed(2))}, xray, labels: labelMode, hide: [...hide]}),

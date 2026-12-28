@@ -12,6 +12,7 @@ Phần mềm nội bộ tính hệ điện mặt trời mái nhà: dự toán, h
    - Đi dây: bảng tính chọn dây và bảo vệ theo bộ IEC 60364, tương ứng TCVN 7447.
    - Hệ thống luôn tự bố trí trước. Kéo hoặc sửa chỗ nào thì mặt bằng được giữ lại, bấm **Về tự bố trí** để bỏ phần chỉnh tay.
    - Chọn trực tiếp trên bản đồ hoặc 3D theo Tấm, Chuỗi, Zone. Ctrl và bấm để chọn thêm, Shift và kéo để quét chọn. Delete xóa, R xoay 90°, Ctrl + D sao chép, Ctrl + Z hoàn tác, Ctrl + Y làm lại, phím mũi tên dời 10 cm.
+   - Nút **Đo**: bấm hai điểm để đo, số đo bằng mm, đổi sang m được. Con trỏ bắt dính vào góc mái, góc tấm pin, góc tủ.
    - Bố trí tự động theo số tấm, công suất hoặc tối đa mái, xem trước rồi mới áp dụng. Zone chứa chuỗi, tấm lẻ và inverter.
    - Tab Đối tượng liệt kê mọi đối tượng có ID và cho biết từng dòng khối lượng lấy từ đâu.
 4. **Xuất file**: bản vẽ PDF, Excel gửi khách, Excel nội bộ có hệ số và danh mục đối tượng, PDF gộp cho Domi Note, model SketchUp (file Ruby), skill dựng model cho AI.
