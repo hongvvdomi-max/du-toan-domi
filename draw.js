@@ -15,7 +15,7 @@ const LN = (x1, y1, x2, y2, c, w = 2, o = '') => `<line x1="${x1}" y1="${y1}" x2
 // Nhà mẫu 3D: kích thước mái lấy đúng số đã nhập, tường và cửa là minh họa.
 function house(R, yaw, box, color) {
   const [bx, by, bw, bh] = box, ph = ROOFS[R.roofT].pitch * Math.PI / 180, L = R.len, s = R.s, G3 = geom(R), flat = G3.flat;
-  const W = G3.W, H = R.floors * (R.type === 'prod' ? 7 : 3.4), rise = s * Math.sin(ph);
+  const W = G3.W, H = R.floors * floorOf(R), rise = s * Math.sin(ph);
   const sec = flat ? [[0, 0], [W, 0], [W, H], [0, H]] : R.faces === 2 ? [[0, 0], [W, 0], [W, H], [W / 2, H + rise], [0, H]] : [[0, 0], [W, 0], [W, H + rise], [0, H]];
   const th = yaw * Math.PI / 180, el = 34 * Math.PI / 180, C = [L / 2, W / 2, H / 2];
   const rot = ([x, y, z]) => { const a = x - C[0], b = y - C[1]; return [a * Math.cos(th) - b * Math.sin(th), a * Math.sin(th) + b * Math.cos(th), z]; };
@@ -40,7 +40,7 @@ function house(R, yaw, box, color) {
     let g = ''; const n = Math.max(1, Math.min(9, Math.floor(len / 3.2))), fh = H / R.floors;
     for (let f = 0; f < R.floors; f++) for (let i = 0; i < n; i++) {
       const c = len * (i + .5) / n, z = f * fh;
-      if (R.type === 'prod') { g += door && i === n >> 1 ? pane(at, c - 1.4, c + 1.4, 0, 3.6, '#a9a194') : pane(at, c - 1.1, c + 1.1, fh * .68, fh * .84, '#cfdcda'); }
+      if (R.type === 'prod') { g += door && i === n >> 1 ? pane(at, c - 1.4, c + 1.4, 0, Math.min(3.6, fh - .3), '#a9a194') : pane(at, c - 1.1, c + 1.1, fh * .68, fh * .84, '#cfdcda'); }
       else if (door && f === 0 && i === 0) g += pane(at, c - .6, c + .6, 0, 2.3, '#8a6a4b');
       else g += pane(at, c - .65, c + .65, z + 1, z + 2.3, '#cfdcda');
     }
@@ -110,7 +110,7 @@ function planView(R) {
   for (let i = 0; i < F; i++) {
     const y = i ? y0 : end - h, l = R.layout[i] ?? [];
     g += box(x, y, w, h, 'fill="#f6f3ec" stroke="#5b5348" stroke-width="1.5"') + box(x + R.edge * k, y + R.edge * k, w - 2 * R.edge * k, h - 2 * R.edge * k, 'fill="none" stroke="#a39a88" stroke-dasharray="5 4"');
-    for (const [j, q] of l.entries()) { const pw = q.w * k, ph = q.h * k, px = x + q.u * k, py = Y(i, i ? q.v : q.v + q.h); g += box(px, py, pw, ph, `fill="${q.s % 2 ? '#d3dff0' : '#eaf0f8'}" stroke="#1d3f73" stroke-width="1.2"`) + (pw > 24 && ph > 14 ? T(+(px + pw / 2).toFixed(1), +(py + ph / 2 + 4).toFixed(1), num[i + '-' + j], Math.min(13, pw / 3), `${MID} ${B6} fill="#1d3f73"`) : ''); }
+    for (const [j, q] of l.entries()) { const pw = q.w * k, ph = q.h * k, px = x + q.u * k, py = Y(i, i ? q.v : q.v + q.h); g += box(px, py, pw, ph, `fill="${q.s < 0 ? '#e6e8ea' : q.s % 2 ? '#d3dff0' : '#eaf0f8'}" stroke="#1d3f73" stroke-width="1.2"`) + (pw > 24 && ph > 14 ? T(+(px + pw / 2).toFixed(1), +(py + ph / 2 + 4).toFixed(1), num[i + '-' + j] ?? 'Lẻ', Math.min(13, pw / 3), `${MID} ${B6} fill="#1d3f73"`) : ''); }
     for (const o of (R.obs ?? []).filter(o => (o.f || 0) === i)) { const w = o.w * k, h = o.d * k, a = x + o.u * k, b = Y(i, i ? o.v : o.v + o.d); g += box(a, b, w, h, 'fill="#d9d2c4" stroke="#5b5348" stroke-width="1.3"') + LN(+a.toFixed(1), +b.toFixed(1), +(a + w).toFixed(1), +(b + h).toFixed(1), '#8a7f6c', .8) + LN(+(a + w).toFixed(1), +b.toFixed(1), +a.toFixed(1), +(b + h).toFixed(1), '#8a7f6c', .8) + T(+(a + w / 2).toFixed(1), +(b + h / 2 + 4).toFixed(1), o.n, 11.5, `${MID} ${B6} ${INK} stroke="#fff" stroke-width="4" paint-order="stroke"`); }
     for (const q of rl) if (q.f === i) g += LN(+(x + q.a[0] * k).toFixed(1), +Y(i, q.a[1]).toFixed(1), +(x + q.b[0] * k).toFixed(1), +Y(i, q.b[1]).toFixed(1), '#7f8a93', 1.1, 'stroke-dasharray="7 3"');
     if (l.length) { const u0 = Math.min(...l.map(q => q.u)), u1 = Math.max(...l.map(q => q.u + q.w)), v0 = Math.min(...l.map(q => q.v)), v1 = Math.max(...l.map(q => q.v + q.h)), ya = Y(i, v0), yb = Y(i, v1), dx = x + w + 20;

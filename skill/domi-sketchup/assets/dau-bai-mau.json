@@ -1,0 +1,17 @@
+{
+  "ten": "Nhà mẫu",
+  "roofT": "ton",
+  "faces": 2,
+  "area": 100,
+  "len": 12,
+  "floors": 2,
+  "floorH": 3.4,
+  "phase": 1,
+  "n": 16,
+  "kwh": 900,
+  "day": 45,
+  "batt": 10.55,
+  "panel": "ja640",
+  "dir": "doc",
+  "obs": [{"f": 0, "u": 0.5, "v": 3, "w": 1.2, "d": 1.2, "h": 1.5, "n": "Bồn nước"}]
+}

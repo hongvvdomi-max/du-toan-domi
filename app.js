@@ -2,7 +2,7 @@
 {
 const $ = i => document.getElementById(i), KEY = 'domi-du-toan-v2', PKEY = 'domi-gia-v2', NKEY = 'domi-gia-net';
 const BASE = {tab: 'du-toan', step: 'mai', look: '3d', type: 'home', mode: 'bill', bill: 4e6, kwh: 1134, prov: 'TP. Hồ Chí Minh', day: 45, roofT: 'ton', roof: 80, batt: 0, keep: 0, phase: 'auto', cover: null, n: null,
-  src: 'est', years: 20, D: {}, prices: {}, page: 0, yaw: -32, color: null, owner: '', phone: '', pname: '', note: '', job: null, V: {}, M: null, scenes: []};
+  src: 'est', years: 20, D: {}, prices: {}, page: 0, yaw: -32, color: null, owner: '', phone: '', pname: '', note: '', job: null, V: {}, M: null, O: null, scenes: [], hide: {}};      // O: danh sách đối tượng khi đã chỉnh tay, xem doi-tuong.js
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, keepIt = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 let S = structuredClone(BASE), P = {N: {}, G: {}, H: {}, ...load(PKEY, {})};       // P: giá và định mức sửa trên máy này, dùng cho mọi khách
 // ---------- Sổ giá: giá net × hệ số ----------
@@ -21,9 +21,9 @@ const SEG = {
   src: () => [['est', 'Dự toán'], ['real', 'Thiết kế thật']],
   years: () => [[10, '10 năm'], [15, '15 năm'], [20, '20 năm']],
   growth: () => [[0, 'Không'], [3, '3%'], [5, '5%']],
-  step: () => STEPS, look: () => [['3d', 'Mô hình 3D'], ['ve', 'Bản vẽ'], ['bd', 'Bản đồ']],
+  step: () => STEPS, look: () => [['3d', 'Mô hình 3D'], ['ve', 'Bản vẽ'], ['dt', 'Đối tượng']],
 };
-const segVal = k => k === 'growth' ? N().growth : k === 'phase' ? phaseOf(S.type, S.phase) : S[k];
+const segVal = k => k === 'growth' ? N().growth : k === 'phase' ? phaseOf(S.type, S.phase) : k === 'look' && S.look === 'bd' ? '3d' : S[k];
 function segs() { for (const el of document.querySelectorAll('[data-seg]')) { const k = el.dataset.seg;
   const h = SEG[k]().map(([v, t]) => `<button type="button" data-v="${v}" aria-pressed="${String(v) === String(segVal(k))}">${t}</button>`).join('');
   if (el.innerHTML !== h) { const i = [...el.children].indexOf(document.activeElement); el.innerHTML = h; if (i >= 0) el.children[i].focus(); } } }
@@ -33,16 +33,25 @@ const flatT = t => t === 'bt' || t === 'khung';
 const defLen = (a, p, roofT, dir) => { let b = [-1, 3]; for (let k = 1; k <= 2.6; k += .05) { const l = Math.round(Math.sqrt(a * k) * 10) / 10, m = fitFace(l, a / l, p, roofT, dir, .3).max; if (m > b[0]) b = [m, l]; } return b[1]; };
 // Một khai báo cho cả ba tab. Mái cũng dùng chung, nên số tấm lắp được ở tab Dự toán và tab Thiết kế luôn bằng nhau.
 const est = () => { const D = S.D, panel = PANELS[D.panel] ?? PANELS.ja640, faces = flatT(S.roofT) ? 1 : +(D.faces ?? (S.type === 'biz' ? 1 : 2)), area = Math.max(S.roof, 1), dir = D.dir === 'ngang' ? 'ngang' : 'doc';
-  return {type: S.type, kwh: S.kwh, day: S.day, pv: PVOUT[S.prov], batt: S.batt, cover: S.cover ?? (S.batt ? 75 : 50), phase: S.phase, roofT: S.roofT, panel, faces, area, dir, len: D.len || defLen(area / faces, panel, S.roofT, dir), edge: Math.min(D.edge ?? EDGE, 5), leg: D.leg ?? LEG, huong: D.huong, invf: D.invf, bessm: D.bessm, nb: D.nb, kw: D.kw ? +D.kw : 0, units: D.units, strs: D.strs?.length ? D.strs : undefined, obs: D.obs?.length ? D.obs : undefined, el: D.el, N: N(), B: B()}; };
+  return {type: S.type, kwh: S.kwh, day: S.day, pv: PVOUT[S.prov], batt: S.batt, cover: S.cover ?? (S.batt ? 75 : 50), phase: S.phase, roofT: S.roofT, panel, faces, area, dir, len: D.len || defLen(area / faces, panel, S.roofT, dir), edge: Math.min(D.edge ?? EDGE, 5), leg: D.leg ?? LEG, huong: D.huong, invf: D.invf, bessm: D.bessm, nb: D.nb, kw: D.kw ? +D.kw : 0, units: D.units, strs: D.strs?.length ? D.strs : undefined, cnt: S.O ? {n: S.O.pv.length, m: new Set(S.O.pv.map(p => p[5]).filter(Boolean)).size} : undefined, obs: D.obs?.length ? D.obs : undefined, el: D.el, N: N(), B: B()}; };
 const image = () => anh.mem[S.job] ?? null;
-const free = () => ({...est(), kw: 0, units: 0, strs: undefined});      // để so các cỡ hệ khác nhau
+const free = () => ({...est(), kw: 0, units: 0, strs: undefined, cnt: undefined});      // để so các cỡ hệ khác nhau
 // Hệ đổi cỡ thì công suất inverter đã chọn tay có thể không còn hợp, khi đó trả về tự chọn.
 const fitKw = () => { if (!S.D.kw) return; const E = estimate(est(), S.n), k = E.ac ? E.kwp / E.ac : 1; if (!E.ownKw || k < .6 || k > 1.6) { delete S.D.kw; delete S.D.units; } };
 function sync() { const v = N().vat; if (S.mode === 'bill') S.kwh = kwhOf(S.type, S.bill, S.day, v); else S.bill = billOf(S.type, S.kwh, S.day, v); }
+const optsOf = E => { const D = S.D, X = est(), dGrid = D.dGrid ?? STD; return {...X, n: E.panels, phase: E.phase, dPV: D.dPV ?? STD, dGrid, dBack: D.dBack ?? dGrid, dCT: D.dCT ?? dGrid, pe: D.pe !== '0', rail: S.V.rail, floors: Math.max(1, Math.min(8, D.floors ?? {home: 2, biz: 3, prod: 1}[S.type])), floorH: D.floorH, prices: S.prices}; };
+// Công trình lưu trước khi có danh sách đối tượng: chuỗi khai báo và tấm đã kéo được đổi sang dạng mới một lần.
+function adopt() {
+  const D = S.D, V = S.V; let k = Math.max(0, ...(D.obs ?? []).map(o => noOf(o.id))); for (const o of D.obs ?? []) o.id ??= 'VC' + ++k;
+  if (!S.O && (D.strs?.length || Object.keys(V.panels ?? {}).length)) { const R = design(optsOf(estimate(est(), S.n))), hand = V.psig === panelSig(R); if (R.n && (D.strs?.length || hand)) { const Q = movePanels(R, V); S.O = pack(freeze(Q), sigOf(ctxOf(Q))); } }
+  delete D.strs; delete V.panels; delete V.psig;
+}
+// Mọi khối lượng tính từ đúng mặt bằng đang có. Tấm dời đi đâu thì rail, kẹp, tiếp địa, cáp và khung tính lại theo đó.
 function real(E) {
-  const D = S.D, X = est(), dGrid = D.dGrid ?? STD, o = {...X, n: E.panels, phase: E.phase, dPV: D.dPV ?? STD, dGrid, dBack: D.dBack ?? dGrid, dCT: D.dCT ?? dGrid, pe: D.pe !== '0', floors: Math.max(1, Math.min(8, D.floors ?? {home: 2, biz: 3, prod: 1}[S.type])), prices: S.prices};
-  const V = S.V, mk = () => movePanels(design(o), V); let R = mk();
-  if (V.use && R.n) { Object.assign(o, measure(R, V)); R = mk(); }        // chiều dài lấy từ mô hình 3D
+  const X = est(), o = optsOf(E), V = S.V; let W = null;
+  if (S.O) { const s = X.area / X.faces / X.len, C = {len: X.len, s, edge: X.edge, obs: X.obs, faces: X.faces, f: fitFace(X.len, s, X.panel, X.roofT, X.dir, X.edge), roofT: X.roofT, per: strMax(X.panel, E.phase, E.vmax), w: X.panel.w}; W = settle(C, unpack(S.O)); o.own = layoutOf(C, W); }
+  let R = design(o); if (V.use && R.n) { Object.assign(o, measure(R, V)); R = design(o); }        // chiều dài lấy từ mô hình 3D
+  R.W = W ?? freeze(R); R.bad = W ? badPv(ctxOf(R), W) : new Set();
   const e = {...X, phase: E.phase, batt: R.batt, bess: R.bess}, r = year(e, R.kwp);
   R.map3 = R.n ? siteOf(S.M, image(), R) : null; R.site = !!R.map3?.img;
   return {...R, ...r, bill: r.bill, ...cash(e, r, R.total), cost: R.total, e};
@@ -65,7 +74,7 @@ function battNote(E) {
 // Mái thiếu chỗ thì nói thiếu bao nhiêu và đưa nút sửa ngay.
 function roofNote(E) {
   if (!E.panels) return ''; const o = est(), L = o.area / o.faces / o.len, at = x => roofCap(o.len, L, o.panel, o.roofT, x.dir ?? o.dir, x.edge ?? o.edge, o.faces, o.obs), b = [];
-  if (S.D.strs?.length) { const m = shown?.R.miss.length; return m ? '<p class="note bad">Có chuỗi pin tự khai báo không còn chỗ trên mái. Xem bước Mái ở tab Thiết kế.</p>' : ''; }
+  if (S.O) { const k = shown?.R.bad?.size ?? 0; return k ? `<p class="note bad">${k} tấm không còn chỗ trên mái hoặc đang đè nhau.</p><div class="acts sm"><button type="button" class="ghost sm" data-ed="auto">Tự bố trí lại</button><button type="button" class="ghost sm" data-ed="dropbad">Bỏ ${k} tấm này</button></div>` : `<p class="note">Mặt bằng đã chỉnh tay, ${E.panels} tấm. <button type="button" class="link" data-ed="auto">Về tự bố trí</button></p>`; }
   if (E.panels <= E.cap) return `<p class="note ok">Đủ mái. Hệ này ${E.panels} tấm, mái đặt được ${VN(E.cap)} tấm sau khi chừa mép ${VN(o.edge, 2)} m.</p>`;
   if (E.cap >= 2) b.push(`<button type="button" class="ghost sm" data-fix="n" data-to="${Math.floor(E.cap / 2) * 2}">Giảm còn ${Math.floor(E.cap / 2) * 2} tấm</button>`);
   if (o.edge > .3 && at({edge: .3}) > E.cap) b.push(`<button type="button" class="ghost sm" data-fix="edge">Chừa mép 0,3 m, được ${at({edge: .3})} tấm</button>`);
@@ -82,7 +91,7 @@ function tab1(E) {
   $('ways').innerHTML = ways3.map(([k, t, s, c, b, x]) => `<button type="button" class="way" data-way="${k}" aria-pressed="${S.n == null && est().cover === c && !!S.batt === !!b}"><b>${t}</b><small>${s}</small><strong>${VN(x.kwp, 2)} kWp</strong><span>${x.panels} tấm${b ? `, pin ${VN(x.batt, 1)} kWh` : ''}</span><span>Vốn <em>${money(x.cost)}</em></span><span>Hoàn vốn <em>${yr(x.payback)} năm</em></span></button>`).join('');
   $('r1').innerHTML = !E.panels ? '<h2>Hệ đề xuất</h2><p>Nhập tiền điện hoặc số kWh để xem kết quả.</p>' : `<h2>${VN(E.kwp, 2)} kWp, ${E.phase} pha</h2><div class="big3">
     <div class="hi"><span>Vốn trọn gói</span><b>${money(E.cost)}</b></div><div><span>Tiết kiệm mỗi năm</span><b>${money(gain(E))}</b></div><div><span>Hoàn vốn</span><b>${yr(E.payback)} năm</b></div></div>
-    <dl class="conf"><dt>Tấm pin</dt><dd>${VN(E.panels)} tấm ${est().panel.name}</dd><dt>Inverter</dt><dd>${inverterOf(E)}</dd><dt>Pin lưu trữ</dt><dd>${battOf(E)}</dd><dt>Sản lượng</dt><dd>${VN(E.gen)} kWh/năm, tự dùng ${VN(E.used / E.gen * 100)}%</dd></dl>
+    <dl class="conf"><dt>Tấm pin</dt><dd>${VN(E.panels)} tấm ${est().panel.name}</dd><dt>Inverter</dt><dd>${inverterOf(E)}</dd><dt>Pin lưu trữ</dt><dd>${battOf(E)}</dd><dt>Sản lượng</dt><dd>${VN(E.gen)} kWh/năm, tự dùng ${VN(E.used / E.gen * 100)}%</dd>${E.drawn ? '<dt>Giá</dt><dd>Theo mặt bằng ở tab Thiết kế</dd>' : ''}</dl>
     <div class="step"><span>Đổi số tấm</span><button type="button" data-n="-2" aria-label="Bớt hai tấm">−</button><b>${VN(E.panels)}</b><button type="button" data-n="2" aria-label="Thêm hai tấm">+</button>${S.n != null ? `<button type="button" class="txt" data-n="0">Về ${VN(E.suggested)} tấm</button>` : ''}</div>
     <div class="leg"><span><i style="background:#7f9cc0"></i>Tiền điện hiện tại</span><span><i style="background:#ffbc51"></i>Sau khi lắp, còn khoảng ${tr(E.months.reduce((t, m) => t + m.after, 0) / 12)} triệu/tháng</span></div><div id="c1"></div>
     <div class="acts"><button type="button" class="cta" data-go="hieu-qua">Xem hiệu quả</button><button type="button" class="ghost" data-go="thiet-ke">Thiết kế 3D</button></div>`;
@@ -132,7 +141,7 @@ function flowChart(el, v, pay) {
 const byBrand = L => { const g = {}; for (const [v, t, b] of L) (g[b] ??= []).push([v, t]); return Object.entries(g); };
 const famOK = (f, R) => f.ph === R.phase && (f.hy || !R.batt), famKw = R => INVS[R.inv.fam].kw;
 const F3 = {
-  mai: [['area', 'Diện tích mái trống', 'm²'], ['len', 'Chiều dài mái, dọc nóc', 'm'], ['roofT', 'Loại mái', () => Object.entries(ROOFS).map(([k, r]) => [k, r.name])], ['faces', 'Số mặt mái lắp pin', () => [[1, '1 mặt'], [2, '2 mặt']]], ['leg', 'Chân khung phía thấp', () => [[2.4, 'Cao 2,4 m, đi lại bên dưới'], [.3, 'Thấp 0,3 m, sát sàn']]], ['dir', 'Hướng đặt tấm', () => [['doc', 'Dọc theo độ dốc mái'], ['ngang', 'Nằm ngang']]], ['edge', 'Chừa mép mái', 'm'], ['floors', 'Số tầng', 'tầng'], ['huong', 'Mặt mái trước nhìn hướng', () => Object.entries(HUONG).map(([k, v]) => [k, v[0]])], ['color', 'Màu mái', () => Object.entries(LOOK.roof).map(([k, v]) => [k, v[0]])]],
+  mai: [['area', 'Diện tích mái trống', 'm²'], ['len', 'Chiều dài mái, dọc nóc', 'm'], ['roofT', 'Loại mái', () => Object.entries(ROOFS).map(([k, r]) => [k, r.name])], ['faces', 'Số mặt mái lắp pin', () => [[1, '1 mặt'], [2, '2 mặt']]], ['leg', 'Chân khung phía thấp', () => [[2.4, 'Cao 2,4 m, đi lại bên dưới'], [.3, 'Thấp 0,3 m, sát sàn']]], ['dir', 'Hướng đặt tấm', () => [['doc', 'Dọc theo độ dốc mái'], ['ngang', 'Nằm ngang']]], ['edge', 'Chừa mép mái', 'm'], ['huong', 'Mặt mái trước nhìn hướng', () => Object.entries(HUONG).map(([k, v]) => [k, v[0]])], ['floors', 'Số tầng', 'tầng'], ['floorH', 'Chiều cao mỗi tầng', 'm'], ['color', 'Màu mái', () => Object.entries(LOOK.roof).map(([k, v]) => [k, v[0]])]],
   may: [['panel', 'Tấm pin', () => byBrand(Object.entries(PANELS).map(([k, p]) => [k, `${p.name}, ${p.model}`, p.brand]))], ['n', 'Số tấm', 'tấm'], ['phase', 'Số pha', () => [[1, '1 pha'], [3, '3 pha']]],
     ['invf', 'Dòng inverter', R => [['', `Tự chọn (${INVS[autoFam(R.batt > 0, R.phase)].name})`], ...byBrand(Object.entries(INVS).filter(([, f]) => famOK(f, R)).map(([k, f]) => [k, `${f.name}, ${f.hy ? 'hybrid' : 'bám tải'} ${f.kw[0]} đến ${f.kw[f.kw.length - 1]} kW`, f.brand]))]], ['kw', 'Công suất inverter', R => [['', `Tự chọn (${R.auto.units > 1 ? R.auto.units + ' × ' : ''}${VN(R.auto.kw)} kW)`], ...famKw(R).map(k => [k, `${k} kW, ${INVS[R.inv.fam].m(k)}`])]], ['units', 'Số inverter', 'bộ'],
     ['bessm', 'Pin lưu trữ', () => [['0', 'Không lắp pin'], ['', 'Tự chọn theo dung lượng'], ...byBrand(Object.entries(BESS).map(([k, b]) => [k, `${b.name}, ${VN(b.kwh, 2)} kWh`, b.brand]))]], ['nb', 'Số bộ pin', 'bộ'], ['batt', 'Dung lượng cần', 'kWh']],
@@ -157,17 +166,17 @@ $('f3').innerHTML = `<div data-st="mai"><h2>Mái</h2>${fields(F3.mai)}<div id="f
   <div data-st="may"><h2>Thiết bị</h2>${fields(F3.may)}<div id="gear-note" role="status"></div><p class="hint">Dùng chung với tab Dự toán, sửa ở đâu thì cả hai cùng đổi.</p>${next('day', 'Tiếp: Đi dây')}</div>
   <div data-st="day"><h2>Đi dây</h2><p class="hint" style="margin-bottom:12px">Cụm inverter gồm inverter, tủ DB Solar và pin lưu trữ. Tủ tổng thường ở tầng trệt, gần điện lưới.</p><label class="chk one"><input type="checkbox" id="v3-use">Lấy chiều dài dây trên mô hình 3D</label>${fields(F3.day)}<details class="fold" id="el-box"><summary>Điều kiện chọn dây</summary>${fields(F3.el)}<p class="hint">Dòng ngắn mạch và dòng nối tắt bỏ trống nếu chưa có số. Máy hybrid nhà lớn hơn công suất inverter thì nên điền dòng nối tắt, dây GRID sẽ tính theo số này.</p></details><div id="wire"></div>${next('gia', 'Tiếp: Báo giá')}</div><div data-st="gia" id="quote"></div>`;
 function tab3(E, R) {
-  const D = S.D, val = {area: VN(S.roof, 1), len: VN(R.len, 1), roofT: R.roofT, faces: R.faces, leg: R.leg, dir: R.dir, edge: VN(R.edge, 2), floors: R.floors, huong: R.huong ?? 'N', color: colOf(R), panel: R.panel.key, n: VN(E.panels), phase: R.phase, invf: R.inv.auto ? '' : R.inv.fam, kw: R.ownKw ? R.kw : '', units: VN(R.units), batt: VN(S.batt, 1), nb: VN(R.bn || 1), bessm: !S.batt ? '0' : BESS[D.bessm] ? D.bessm : '', dPV: VN(R.dPV, 1), dGrid: VN(R.dGrid, 1), dBack: VN(R.dBack, 1), dCT: VN(R.dCT, 1), pe: D.pe ?? 1, ...{...ELEC, ...D.el}}; for (const k of ['du', 'ik', 'byp']) val[k] = val[k] ? VN(val[k], 2) : '';
+  const D = S.D, val = {area: VN(S.roof, 1), len: VN(R.len, 1), roofT: R.roofT, faces: R.faces, leg: R.leg, dir: R.dir, edge: VN(R.edge, 2), floors: R.floors, floorH: VN(floorOf(R), 2), huong: R.huong ?? 'N', color: colOf(R), panel: R.panel.key, n: VN(E.panels), phase: R.phase, invf: R.inv.auto ? '' : R.inv.fam, kw: R.ownKw ? R.kw : '', units: VN(R.units), batt: VN(S.batt, 1), nb: VN(R.bn || 1), bessm: !S.batt ? '0' : BESS[D.bessm] ? D.bessm : '', dPV: VN(R.dPV, 1), dGrid: VN(R.dGrid, 1), dBack: VN(R.dBack, 1), dCT: VN(R.dCT, 1), pe: D.pe ?? 1, ...{...ELEC, ...D.el}}; for (const k of ['du', 'ik', 'byp']) val[k] = val[k] ? VN(val[k], 2) : '';
   const opt = l => l.map(([v, t]) => Array.isArray(t) ? `<optgroup label="${v}">${opt(t)}</optgroup>` : `<option value="${v}">${t}</option>`).join('');
   for (const k in F3) for (const [f, , u] of F3[k]) { const e = $('d-' + f); if (typeof u === 'function') { const h = opt(u(R)); if (e.dataset.h !== h) { e.innerHTML = h; e.dataset.h = h; } e.value = val[f]; } else set(e, val[f]); }
   for (const e of $('f3').children) e.hidden = e.dataset.st !== S.step; const gia = S.step === 'gia'; $('tk').classList.toggle('solo', gia); $('r3').hidden = gia;
   $('l-dBack').hidden = !R.batt; $('l-nb').hidden = !R.batt || !BESS[D.bessm]; $('l-batt').hidden = !R.batt || !!BESS[D.bessm]; $('d-units').disabled = !R.ownKw; $('l-faces').hidden = flatT(R.roofT); $('l-leg').hidden = R.roofT !== 'khung'; $('v3-use').checked = !!S.V.use;
-  $('fit-note').innerHTML = S.D.strs?.length ? '' : roofNote(E); $('str-box').innerHTML = strBox(R); if (!$('obs-box').contains(document.activeElement) || obsNew) { obsNew = false; $('obs-box').innerHTML = obsBox(R); } $('l-byp').hidden = !R.batt;
+  $('fit-note').innerHTML = S.O ? '' : roofNote(E); if (!$('str-box').contains(document.activeElement) || !document.activeElement.matches('input')) $('str-box').innerHTML = zoneBox(R); if (!$('obs-box').contains(document.activeElement) || obsNew) { obsNew = false; $('obs-box').innerHTML = obsBox(R); } $('l-byp').hidden = !R.batt;
   $('gear-note').innerHTML = R.n ? gearNotes(R) : ''; $('no-roof').hidden = !!R.n;
-  if (!R.n) { $('v3').hidden = $('paper').hidden = $('map').hidden = true; if (S.look === 'bd' && !gia) showMap(R); $('wire').innerHTML = ''; $('quote').innerHTML = $('no-roof').outerHTML.replace('hidden', '').replace(' id="no-roof"', ''); full(false); return; }
+  if (!R.n) { $('v3').hidden = $('paper').hidden = $('map').hidden = $('objs').hidden = true; $('no-roof').textContent = S.O ? 'Chưa có tấm pin nào. Dùng Bố trí tự động ở bước Mái, hoặc bấm Ctrl + Z.' : 'Mái chưa đặt được tấm nào. Kiểm tra lại diện tích, chiều dài mái và khoảng chừa mép.'; if (S.look === 'bd' && !gia) showMap(R); $('wire').innerHTML = ''; $('quote').innerHTML = $('no-roof').outerHTML.replace('hidden', '').replace(' id="no-roof"', ''); full(false); return; }
   $('wire').innerHTML = `<h3>Khối lượng cáp</h3><ul class="wl">${R.cables.map(c => `<li><span>${c[0]}<small>${c[1]}</small></span><b>${VN(c[2])} m</b></li>`).join('')}</ul><p class="hint">Chuỗi dài nhất ${R.strLen} tấm, điện áp hở mạch lúc lạnh khoảng ${VN(R.vocCold)} V${R.vmax ? `, inverter chịu tối đa ${VN(R.vmax)} V` : ''}. </p>${elecBox(R)}`;
   if (gia) { full(false); quote(E, R); return; }
-  const bd = S.look === 'bd', three = S.look === '3d' && !v3bad; $('v3').hidden = !three; $('paper').hidden = three || bd; $('map').hidden = !bd; if (bd) { full(false); showMap(R); } else if (three) show3(R); else { full(false); if (!v3 && !v3bad) show3(R); paper(R); }
+  const bd = S.look === 'bd', dt = S.look === 'dt', three = S.look === '3d' && !v3bad; $('v3').hidden = !three; $('paper').hidden = three || bd || dt; $('map').hidden = !bd; $('objs').hidden = !dt; if (dt) { full(false); objView(R); } else if (bd) { full(false); showMap(R); } else if (three) show3(R); else { full(false); if (!v3 && !v3bad) show3(R); paper(R); }
 }
 // Bảng kiểm tra dây và bảo vệ, cùng số với trang Bảng tính trong bộ bản vẽ.
 let elOpen = false;
@@ -178,8 +187,8 @@ function elecBox(R) {
 // Vật cản trên mái
 let obsNew = false; const pf = (R, i) => !flatT(R.roofT) && R.faces === 2 ? `<select data-ob="${i}" data-ok="f" id="ob-${i}-f" aria-label="Mặt mái"><option value="0" ${R.obs?.[i]?.f || S.D.obs[i].f ? '' : 'selected'}>Mái trước</option><option value="1" ${S.D.obs[i].f ? 'selected' : ''}>Mái sau</option></select>` : '<span></span>';
 function obsBox(R) {
-  const L = S.D.obs ?? [], over = R.n ? R.layout.reduce((t, l, f) => t + l.filter(q => overObs(q, L, f, 0)).length, 0) : 0;
-  return `<h3>Vật cản trên mái</h3>${L.length ? `<ul class="obs">${L.map((o, i) => `<li><select data-ob="${i}" data-ok="n" id="ob-${i}-n" aria-label="Loại vật cản">${OBS_N.map(([n]) => `<option ${n === o.n ? 'selected' : ''}>${n}</option>`).join('')}</select>${pf(R, i)}<button type="button" class="x" data-obdel="${i}" aria-label="Xóa ${o.n}">×</button><div class="ob5">${[['w', 'Ngang'], ['d', 'Theo dốc'], ['h', 'Cao'], ['u', 'Cách trái'], ['v', 'Cách diềm']].map(([k, t]) => `<label for="ob-${i}-${k}">${t}<input id="ob-${i}-${k}" data-ob="${i}" data-ok="${k}" inputmode="decimal" autocomplete="off" value="${VN(o[k], 2)}"></label>`).join('')}</div></li>`).join('')}</ul>` : '<p class="hint">Bồn nước, giếng trời, tum. Khai báo thì tấm pin tự né, cách 0,3 m.</p>'}<div class="acts sm"><button type="button" class="ghost sm" data-obadd="1">Thêm vật cản</button></div>${over ? `<p class="note bad">${over} tấm đang đè lên vật cản. Dời chuỗi hoặc chọn Tự bố trí.</p>` : ''}`;
+  const L = S.D.obs ?? [];
+  return `<h3>Vật cản trên mái</h3>${L.length ? `<ul class="obs">${L.map((o, i) => `<li><select data-ob="${i}" data-ok="n" id="ob-${i}-n" aria-label="Loại vật cản">${OBS_N.map(([n]) => `<option ${n === o.n ? 'selected' : ''}>${n}</option>`).join('')}</select>${pf(R, i)}<button type="button" class="x" data-obdel="${i}" aria-label="Xóa ${o.n}">×</button><div class="ob5">${[['w', 'Ngang'], ['d', 'Theo dốc'], ['h', 'Cao'], ['u', 'Cách trái'], ['v', 'Cách diềm']].map(([k, t]) => `<label for="ob-${i}-${k}">${t}<input id="ob-${i}-${k}" data-ob="${i}" data-ok="${k}" inputmode="decimal" autocomplete="off" value="${VN(o[k], 2)}"></label>`).join('')}</div></li>`).join('')}</ul>` : '<p class="hint">Bồn nước, giếng trời, tum. Khai báo thì tấm pin tự né, cách 0,3 m.</p>'}<div class="acts sm"><button type="button" class="ghost sm" data-obadd="1">Thêm vật cản</button></div>`;
 }
 function quote(E, R) {
   const own = R.quote.filter(q => q.own).length, diff = R.total - E.cost;
@@ -191,8 +200,8 @@ function quote(E, R) {
 }
 // ---------- Khung 3D và bản vẽ ----------
 let v3 = null, v3bad = false, v3wait = false, v3now, dirty = '';
-const info = () => ({map: S.M, site: q => siteImg(S.M, image(), shown.R, q), owner: S.owner, name: S.pname, phone: S.phone, prov: S.prov, V: S.V});
-const up3 = R => { v3now = R; const k = JSON.stringify([S.V, colOf(R), R.kwp, R.len, R.s, R.faces, R.roofT, R.leg, R.edge, R.floors, R.type, R.dir, R.n, R.panel.key, R.kw, R.units, R.inv.name, R.batt, R.bess?.key, R.bn, R.phase, R.dPV, R.dGrid, R.pe, R.strs, R.sizes, R.obs, R.map3 && [R.map3.quad, R.map3.nb]]); if (k !== dirty) { dirty = k; v3.update(R, S.V, LOOK.roof[colOf(R)][1]); } };
+const info = () => ({D: S.D, map: S.M, site: q => siteImg(S.M, image(), shown.R, q), owner: S.owner, name: S.pname, phone: S.phone, prov: S.prov, V: S.V});
+const up3 = R => { v3now = R; const k = JSON.stringify([S.V, colOf(R), R.kwp, R.len, R.s, R.faces, R.roofT, R.leg, R.edge, R.floors, R.floorH, R.type, R.dir, R.n, R.panel.key, R.kw, R.units, R.inv.name, R.batt, R.bess?.key, R.bn, R.phase, R.dPV, R.dGrid, R.pe, S.O?.pv, R.sizes, R.obs, R.f.rail, R.map3 && [R.map3.quad, R.map3.nb]]); if (k !== dirty) { dirty = k; v3.update(R, S.V, LOOK.roof[colOf(R)][1]); } sendSel(); };
 function paper(R) {
   const L = pagesOf(R), i = S.page = Math.max(0, Math.min(L.length - 1, S.page)), [key, title] = L[i], need = shotsOf(key, R).length > 0;
   $('pager').innerHTML = `<button type="button" class="ghost" data-pg="-1" aria-label="Trang trước" ${i ? '' : 'disabled'}>‹</button><label for="pg" class="sr">Trang bản vẽ</label><select id="pg">${L.map(([, t], j) => `<option value="${j}" ${j === i ? 'selected' : ''}>${j + 1}. ${t}</option>`).join('')}</select><button type="button" class="ghost" data-pg="1" aria-label="Trang sau" ${i < L.length - 1 ? '' : 'disabled'}>›</button>`;
@@ -201,52 +210,153 @@ function paper(R) {
 }
 function show3(R) {
   if (v3bad) return; if (v3) return up3(R); if (v3wait) return; v3wait = true;
-  load3().then(() => { v3 = View3D($('v3-stage'), {change: v3info, select: v3info, live: v3live, moved: () => { $('v3-live').hidden = true; render(); undoHint(); }}); $('v3-load').remove(); }).catch(e => { console.warn(e); v3bad = true; }).finally(() => render());
+  load3().then(() => { v3 = View3D($('v3-stage'), {change: v3info, live: v3live, mark, unmark: () => past.pop(), put: putPv, pick, pickMany, obs: l => { mark(); S.D.obs = l; obsNew = true; render(); }, hide: id => S.hide[id], hid: (id, l) => { const o = S.scenes.find(s => s.id === id); if (o) o.hide = l; else if (l.length) S.hide[id] = l; else delete S.hide[id]; render(true); }, slide: (x, y) => { setM(slideMap(S.M, v3now, x, y)); render(); }, moved: () => { $('v3-live').hidden = true; render(); undoHint(); }}); $('v3-load').remove(); }).catch(e => { console.warn(e); v3bad = true; }).finally(() => render());
 }
-const v3bar = () => { const c = v3?.state.current; $('v3-scenes').innerHTML = SCENES.map(([k, t]) => `<button type="button" data-scene="${k}" aria-pressed="${c === k}">${t}</button>`).join('') + S.scenes.map((s, i) => `<span><button type="button" data-own="${i}" aria-pressed="${c === s.id}">${esc(s.name)}</button><button type="button" data-del="${i}" aria-label="Xóa ${esc(s.name)}">×</button></span>`).join('') + (S.scenes.length < 12 ? '<button type="button" data-v3="save">Lưu góc</button>' : ''); };
-let undoT; const undoHint = () => { if (!matchMedia('(pointer:coarse)').matches) return; const e = $('v3-undo'); e.hidden = !v3?.state.canUndo; clearTimeout(undoT); undoT = setTimeout(() => { e.hidden = true; }, 6000); };
-const kit = () => { for (const b of document.querySelectorAll('[data-grp]')) b.setAttribute('aria-pressed', !!v3?.state.byStr === (b.dataset.grp === '1')); };
-const v3live = (T, ok) => { const e = $('v3-live'), L = k => T.filter(t => t.tag === k && !t.inner), row = [['Cáp GRID', L('grid')], ['Cáp Backup', L('back')], ['Cáp DC, trung bình mỗi dây', L('dc')]].filter(r => r[1].length); e.hidden = false; e.textContent = (ok ? '' : 'Vướng vật khác hoặc ra ngoài mép\n') + row.map(([t, l]) => `${t} ${l.map(r => VN(r.len, 1)).join(' và ')} m`).join('\n'); };
+const v3bar = () => { const c = S.look === 'bd' ? 'map' : v3?.state.current; $('v3-scenes').innerHTML = $('m-scenes').innerHTML = SCENES.map(([k, t]) => `<button type="button" data-scene="${k}" aria-pressed="${c === k}">${t}</button>`).join('') + S.scenes.map((s, i) => `<span><button type="button" data-own="${i}" aria-pressed="${c === s.id}">${esc(s.name)}</button><button type="button" data-del="${i}" aria-label="Xóa ${esc(s.name)}">×</button></span>`).join('') + (S.scenes.length < 12 && S.look !== 'bd' ? '<button type="button" data-v3="save">Lưu góc</button>' : ''); };
+let undoT; const undoHint = () => { if (!matchMedia('(pointer:coarse)').matches) return; const e = $('v3-undo'); e.hidden = !past.length; clearTimeout(undoT); undoT = setTimeout(() => { e.hidden = true; }, 6000); };
+const LVS = [['pv', 'Tấm'], ['str', 'Chuỗi'], ['zone', 'Zone']], kit = () => { const h = LVS.map(([k, t]) => `<button type="button" data-lv="${k}" aria-pressed="${LV === k}" aria-label="Bấm chọn theo ${t.toLowerCase()}">${t}</button>`).join('') + `<button type="button" data-lv="multi" aria-pressed="${multi}">Chọn nhiều</button>`; for (const id of ['v3-lv', 'm-lv']) if ($(id).innerHTML !== h) $(id).innerHTML = h; };
+const v3live = (T, ok) => { const e = $('v3-live'), rg = v3.state.sel?.rail != null, L = k => T.filter(t => t.tag === k && !t.inner), row = [['Cáp GRID', L('grid')], ['Cáp Backup', L('back')], ['Cáp DC, trung bình mỗi dây', L('dc')]].filter(r => r[1].length); e.hidden = false; e.textContent = (ok ? '' : 'Vướng vật khác hoặc ra ngoài mép\n') + (v3.state.sel?.pvs ? `Rail ${VN(railsOf(v3now).reduce((t, q) => t + Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]), 0), 1)} m\n` : '') + (rg ? `Hai rail cách nhau ${VN(S.V.rail ?? railGap(Math.max(v3now.panel.a, v3now.panel.b)), 2)} m\n` : '') + row.map(([t, l]) => `${t} ${l.map(r => VN(r.len, 1)).join(' và ')} m`).join('\n'); };
 function v3info() {
-  if (!v3) return; const q = v3.state, R = v3now ?? shown.R, m = k => q.T.filter(t => t.tag === k && !t.inner).reduce((t, r) => t + r.len, 0), n = k => q.D.filter(d => d.tag === k).length, F = frameOf(R, q.G); v3bar(); kit();
+  if (!v3) return; const q = v3.state, R = v3now ?? shown.R, m = k => q.T.filter(t => t.tag === k && !t.inner).reduce((t, r) => t + r.len, 0), n = k => q.D.filter(d => d.tag === k).length; v3bar(); kit(); map3kit();
   const qty = {nha: '', pv: `${VN(R.n)} tấm`, rail: `${VN(railsOf(R).reduce((t, q) => t + Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]), 0), 1)} m`, inv: `${n('inv')} bộ`, tu: `${n('tu')} tủ`, bess: n('bess') && `${n('bess')} khối`, mang: `${VN(q.T.filter(t => t.tray).reduce((t, r) => t + r.len, 0), 1)} m`, dc: `${VN(q.T.filter(t => t.id === 'dc').reduce((t, r) => t + r.len * r.wires, 0))} m`, grid: `${VN(m('grid'), 1)} m`, back: m('back') && `${VN(m('back'), 1)} m`, ct: `${VN(m('ct'), 1)} m`, pe: '', luoi: '', nt: '', nen: R.map3 ? '' : 0};
-  const had = document.activeElement?.id; $('v3-tags').innerHTML = `<label class="chk one"><input type="checkbox" id="v3-xray" ${q.xray ? 'checked' : ''}>Nhà trong suốt</label><label class="chk one"><input type="checkbox" id="v3-l1" ${q.labels ? 'checked' : ''}>Nhãn tên</label><label class="chk one"><input type="checkbox" id="v3-l2" ${q.labels === 2 ? 'checked' : ''}>Nhãn kèm quy cách</label><hr>` + TAGS.filter(([k]) => qty[k] !== 0).map(([k, t, c]) => `<label class="chk"><input type="checkbox" id="t-${k}" data-tag="${k}" ${q.hide.has(k) ? '' : 'checked'}><i style="background:${c}"></i>${t}<b>${qty[k]}</b></label>`).join(''); if (had) $(had)?.focus();
-  const mm = a => a.map(x => VN(x * 1000)).join(' × ') + ' mm', none = 'Chưa có trong danh mục', dl = r => `<dl>${r.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`; let h;
-  const d = q.sel?.dev && q.D.find(x => x.id === q.sel.dev), t = q.sel?.route && q.T.find(x => x.id === q.sel.route), p = q.sel?.pv;
-  if (d) h = `<h3>${esc(d.name)}</h3>` + dl([...(d.tag === 'luoi' ? [] : [['Mã Domi', d.known ? d.code : none]]), ['Rộng × cao × sâu', mm(d.w3) + (d.real ? '' : ', hình minh họa')], ['Vị trí', `${WALLS[d.w]}, đáy cao ${VN(d.z, 2)} m`]]);
-  else if (t) h = `<h3>${esc(t.name)}</h3>` + dl([['Mã Domi', t.code || none], ['Quy cách', t.spec], [t.wires ? 'Dài trung bình' : 'Dài trên mô hình', VN(t.len, 1) + ' m' + (t.wires ? `, ${t.wires} dây` : '')]]);
-  else if (p) h = `<h3>${R.panel.name}</h3>` + dl([['Model', R.panel.model ?? none], ['Kích thước', mm([R.panel.a, R.panel.b, .03])], ['Vị trí', `${R.faces === 2 ? (p[0] ? 'Mái sau, ' : 'Mái trước, ') : ''}tấm số ${p[1] + 1}`], ['Chuỗi', `Chuỗi ${R.layout[p[0]][p[1]].s + 1}, ${R.layout[p[0]].filter(x => x.s === R.layout[p[0]][p[1]].s).length} tấm`]]);
-  else h = `<p class="hint">Bấm vào thiết bị, dây hoặc tấm pin để xem kích thước. Muốn dời thì bấm chọn rồi kéo, dây đi theo.${F.n ? ` Khung thép: ${F.n} kèo, ${F.posts} cột mỗi kèo, ${F.xs} hàng xà gồ, khoảng ${VN(F.total)} m thép hộp. Cần kiểm tra chịu lực trước khi thi công.` : ''}</p>`;
-  if (d || p) h += `<p class="hint" style="margin-top:8px">Kéo để dời.${matchMedia('(pointer:coarse)').matches ? '' : ' Ctrl + Z để hoàn tác.'}</p>`;
-  $('v3-sel').innerHTML = h; if (!q.canUndo) $('v3-undo').hidden = true;
+  const had = document.activeElement?.id; $('v3-tags').innerHTML = `<div class="hid3">${q.hide.size ? '<button type="button" class="link" data-hid="">Hiện hết</button>' : ''}${qty.nen === 0 || q.hide.has('nen') ? '' : '<button type="button" class="link" data-hid="nen">Ẩn bản đồ</button>'}<button type="button" class="link" data-hid="3d">Ẩn khối 3D</button></div><label class="chk one"><input type="checkbox" id="v3-xray" ${q.xray ? 'checked' : ''}>Nhà trong suốt</label><label class="chk one"><input type="checkbox" id="v3-l1" ${q.labels ? 'checked' : ''}>Nhãn tên</label><label class="chk one"><input type="checkbox" id="v3-l2" ${q.labels === 2 ? 'checked' : ''}>Nhãn kèm quy cách</label><hr>` + TAGS.filter(([k]) => qty[k] !== 0).map(([k, t, c]) => `<label class="chk"><input type="checkbox" id="t-${k}" data-tag="${k}" ${q.hide.has(k) ? '' : 'checked'}><i style="background:${c}"></i>${t}<b>${qty[k]}</b></label>`).join(''); if (had) $(had)?.focus();
+  selBox();
+}
+const railInput = R => `<label for="v3-rail">Hai rail cách nhau<span class="inp"><input id="v3-rail" inputmode="decimal" value="${VN(railGap(Math.max(R.panel.a, R.panel.b), S.V.rail), 2)}"><i>m</i></span></label>`;
+const wayKeys = id => id === 'dc' ? ['dcu', 'dcz'] : id === 'pe' ? ['pe', 'dcu', 'dcz'] : ['z', 'turn'];
+// Nút của bản đồ, dùng cho cả scene Bản đồ và các góc 3D: dời, xoay, khóa.
+let mapMv = false;
+const lockBtn = () => `<button type="button" data-mk="lock" aria-pressed="${!!S.M?.lock}">${S.M?.lock ? 'Mở khóa' : 'Khóa'}</button>`, turnBtn = `<button type="button" data-mk="-1" aria-label="Xoay bản đồ sang trái 1 độ">↺ 1°</button><button type="button" data-mk="1" aria-label="Xoay bản đồ sang phải 1 độ">↻ 1°</button>`;
+function map3kit() { const q = v3.state, on = !!(v3now ?? shown.R).map3?.quad && !q.hide.has('nen'), e = $('v3-map'); if ((!on || S.M.lock) && q.mapOn) return v3.mapMode(false); e.hidden = !on; if (on) e.innerHTML = (S.M.lock ? '' : `<button type="button" data-mk="mv3" aria-pressed="${q.mapOn}">Dời bản đồ</button>${turnBtn}`) + lockBtn(); }
+function mapKit() {
+  const has = !!image() || isLive(), hid = S.hide.map ?? []; if (S.M?.lock || !has) mapMv = false;
+  $('m-kit').innerHTML = `<button type="button" data-mk="lay" aria-expanded="${!$('m-tags').hidden}" aria-controls="m-tags">Ẩn, hiện</button>` + (has ? (S.M?.lock ? '' : `<button type="button" data-mk="nha" aria-pressed="${!mapMv}">Dời nhà</button><button type="button" data-mk="anh" aria-pressed="${mapMv}">Dời bản đồ</button>${turnBtn}`) + lockBtn() : '');
+  $('m-tags').innerHTML = [['nen', 'Bản đồ'], ['nha', 'Nhà và vật cản'], ['pv', 'Tấm pin'], ['nb', 'Nhà bên']].map(([k, t]) => `<label class="chk"><input type="checkbox" id="mt-${k}" data-mtag="${k}" ${hid.includes(k) ? '' : 'checked'}>${t}</label>`).join('');
+}
+function mapKey(k) {
+  if (k === 'lay') { $('m-tags').hidden = !$('m-tags').hidden; return mapKit(); } if (k === 'mv3') return v3.mapMode(!v3.state.mapOn);
+  if (k === 'lock') { const H = houseOn(S.M, shown.R); setM({lock: !S.M?.lock, O: H.O, a: H.a}); render(); if (S.look === '3d') map3kit(); return say(S.M.lock ? 'Đã khóa bản đồ với nhà.' : 'Đã mở khóa bản đồ.'); }
+  if (k === 'nha' || k === 'anh') { mapMv = k === 'anh'; if (bd.state.mode) bd.clear(); return showMap(shown.R); }
+  const M = S.M ?? {}; setM(turnMap(M, shown.R, houseOn(M, shown.R).a + k * Math.PI / 180)); S.D.huong = huongOf(AZ(S.M.a)); render();
 }
 function full(on) { $('v3').classList.toggle('full', on); document.body.classList.toggle('lock', on); $('v3-stage').querySelector('[data-v3=full]').textContent = on ? 'Thu lại' : 'Toàn màn hình'; }
 function layers(on) { $('v3-tags').hidden = !on; $('v3-lay').setAttribute('aria-expanded', on); }
 function tool3(k) {
-  if (k === 'full') return full(!$('v3').classList.contains('full')); if (!v3) return;
+  if (k === 'full') return full(!$('v3').classList.contains('full')); if (k === 'undo') return undo(); if (!v3) return;
   if (k === 'in' || k === 'out') v3.zoom(k === 'in' ? 1 / 1.25 : 1.25); if (k === 'fit') v3.fit();
-  if (k === 'undo' && v3.undo()) { dirty = ''; render(); undoHint(); }
+  if (k === 'turn') { mark(); S.V.way = {...S.V.way, turn: !S.V.way?.turn}; S.V.use = true; return render(); }
+  if (k === 'auto') { const s = SEL ?? {}; mark(); if (s.dev) delete S.V.pos[s.dev]; else if (s.rail != null) delete S.V.rail; else if (s.route) { S.V.way = {...S.V.way}; for (const q of wayKeys(s.route)) delete S.V.way[q]; } return render(); }
   if (k === 'save') { const id = 'own' + Date.now(), n = S.scenes.reduce((m, s) => Math.max(m, +s.name.split(' ').pop() || 0), 0) + 1; S.scenes.push({id, name: 'Góc ' + n, ...v3.save()}); v3.restore(S.scenes[S.scenes.length - 1]); render(true); }
 }
-addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && S.tab === 'thiet-ke' && S.look === '3d' && !e.target.matches?.('input:not([type=checkbox]),select,textarea') && v3?.state.canUndo) { e.preventDefault(); return tool3('undo'); } if (e.key === 'Escape') { if (!$('out-list').hidden) menu(false); else if (!$('v3-tags').hidden) layers(false); else if ($('v3').classList.contains('full')) full(false); } });
-// ---------- Chuỗi pin tự khai báo ----------
-const newStr = (r, c, f) => ({id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), r, c, f});
-// Lấy đúng cách hệ thống đang xếp làm điểm bắt đầu, để người dùng chỉ sửa chỗ cần sửa.
-const fromAuto = R => stringsOf(R).map(({f, ids}) => { const l = R.layout[f], n = ids.length, rows = new Set(ids.map(i => Math.round(l[i].v * 5))).size; return n % rows ? newStr(1, n, f) : newStr(rows, n / rows, f); });
-function strBox(R) {
-  const L = S.D.strs ?? [], own = L.length > 0, at = R.strs ? R : null, bad = [], two = !flatT(R.roofT) && R.faces === 2;
-  if (own) {
-    if (at?.miss.length) bad.push(['bad', `Chuỗi ${at.miss.map(i => i + 1).join(', ')} không còn chỗ trên mái nên chưa được vẽ. Giảm số tấm, đổi mặt mái hoặc đổi hàng thành cột.`]);
-    L.forEach((q, i) => { const n = q.r * q.c; if (n > R.perStr) bad.push(['bad', `Chuỗi ${i + 1} có ${n} tấm, quá dài. ${R.inv?.name ?? 'Inverter'} nhận nhiều nhất ${R.perStr} tấm mỗi chuỗi.`]); else if (n < (R.phase === 3 ? 6 : 4)) bad.push(['bad', `Chuỗi ${i + 1} chỉ có ${n} tấm, điện áp có thể chưa đủ để inverter chạy.`]); });
-    if (new Set(L.map(q => q.r * q.c)).size > 1) bad.push(['', 'Các chuỗi không bằng nhau thì cắm vào ngõ MPPT riêng, không đấu song song.']);
-  }
-  const sel = (i, k, v, m) => `<select data-str="${i}" data-sk="${k}" id="st-${i}-${k}" aria-label="${k === 'r' ? 'Số hàng' : 'Số cột'} chuỗi ${i + 1}">${Array.from({length: Math.max(m, v)}, (_, x) => `<option ${x + 1 === v ? 'selected' : ''}>${x + 1}</option>`).join('')}</select>`;
-  return `<h3>Chuỗi pin (string)</h3><div class="seg" role="group" aria-label="Cách bố trí chuỗi"><button type="button" data-strs="auto" aria-pressed="${!own}">Tự bố trí</button><button type="button" data-strs="own" aria-pressed="${own}">Tự khai báo</button></div>`
-    + (own ? `<ul class="strs"><li class="sh"><span></span><span>Hàng</span><span></span><span>Cột</span>${two ? '<span>Mặt mái</span>' : '<span></span>'}<span></span></li>${L.map((q, i) => `<li><b>Chuỗi ${i + 1}</b>${sel(i, 'r', q.r, 8)}<span>×</span>${sel(i, 'c', q.c, 24)}${two ? `<select data-str="${i}" data-sk="f" id="st-${i}-f" aria-label="Mặt mái chuỗi ${i + 1}"><option value="0" ${q.f ? '' : 'selected'}>Trước</option><option value="1" ${q.f ? 'selected' : ''}>Sau</option></select>` : `<span class="hint">${q.r * q.c} tấm</span>`}<button type="button" class="x" data-strdel="${i}" aria-label="Xóa chuỗi ${i + 1}">×</button></li>`).join('')}</ul><div class="acts sm"><button type="button" class="ghost sm" data-strs="add">Thêm chuỗi</button></div><p class="hint">${L.length} chuỗi, tổng ${L.reduce((t, q) => t + q.r * q.c, 0)} tấm. Trên mô hình 3D, chọn Kéo cả chuỗi rồi kéo cả khối tới chỗ mới.</p>`
-      : `<p class="hint">${R.n ? `Hệ thống đang chia ${R.strings} chuỗi, ${R.evenStr ? `mỗi chuỗi ${R.strLen} tấm` : `số tấm ${R.sizes.join(', ')}`}.` : ''}</p>`)
-    + (moved(R) ? '<button type="button" class="link" data-strs="reset">Bỏ vị trí đã kéo, xếp lại như ban đầu</button>' : '') + bad.map(([c, t]) => `<p class="note ${c}">${t}</p>`).join('');
+// ---------- Đối tượng: chọn, sửa, Zone, chuỗi, PV Auto ----------
+// Hệ thống luôn tự bố trí trước. Người dùng sửa chỗ nào thì mặt bằng được giữ lại trong S.O, và luôn có nút về tự bố trí.
+// SEL là phần đang chọn, dùng chung cho bản đồ và 3D: {pvs: tập tên tấm} | {dev} | {route} | {rail} | {ob}.
+let SEL = null, LV = 'pv', multi = false, PLAN = null, past = [], ahead = [], znOpen = new Set(['Z01']), PA = {k: 'n', v: '', z: 'Z01', f: 'all'}, oOpen = 'str', oQ = '';
+const snap = () => JSON.stringify({V: S.V, O: S.O, D: S.D, n: S.n, roof: S.roof, M: S.M});
+function mark() { past.push(snap()); if (past.length > 60) past.shift(); ahead = []; }
+function undo(re) { const [a, b] = re ? [ahead, past] : [past, ahead]; if (!a.length) return; b.push(snap()); Object.assign(S, JSON.parse(a.pop())); PLAN = null; dirty = ''; obsNew = true; render(); undoHint(); }
+const undoLink = '<button type="button" class="link" data-v3="undo">Hoàn tác</button>';
+function toAuto() { if (!S.O) return false; mark(); S.O = null; PLAN = null; say(`Đã về tự bố trí. ${undoLink}`, 5000); return true; }
+// Một phép sửa: làm trên bản sao, không được thì báo lý do và giữ nguyên. len: dời chỗ thì chiều dài dây lấy theo mô hình.
+function edit(fn, len = true) {
+  const R = shown.R, W = structuredClone(R.W), C = ctxOf(R), m = fn(C, W); if (typeof m === 'string') { if (m) say(m, 4000); return false; }
+  mark(); S.O = pack(W, sigOf(C)); if (len) useModel(); if (W.tight) say(`Đã dồn cụm tấm về góc mái để đủ chỗ. ${undoLink}`, 5000); PLAN = null; if (Array.isArray(m)) SEL = {pvs: new Set(m)}; fitKw(); render(); undoHint(); return true;
 }
-const moved = R => S.V.panels && R.n && S.V.psig === panelSig(R) && Object.keys(S.V.panels).length > 0;
+// Từ lần dời đầu tiên, chiều dài dây lấy theo mô hình thay cho mức tạm. Giá dây đổi theo nên báo một lần.
+const CABS = ['dPV', 'dGrid', 'dBack', 'dCT'];
+function useModel() { if (S.V.use) return; S.V.use = true; say('Từ giờ chiều dài dây đo theo mô hình 3D.', 3000); }
+function putPv(L) { const R = shown.R, C = ctxOf(R), sig = sigOf(C); if (!S.O || S.O.sig !== sig) S.O = pack(R.W, sig); const at = new Map(L.map(q => [noOf(q.id), q])); for (const p of S.O.pv) { const q = at.get(p[0]); if (q) { p[2] = q.u; p[3] = q.v; } } }
+const levelIds = id => { const W = shown.R.W, p = W.pvs.find(q => q.id === id); return !p ? [] : LV === 'zone' ? W.pvs.filter(q => q.z === p.z).map(q => q.id) : LV === 'str' && p.s ? W.pvs.filter(q => q.s === p.s).map(q => q.id) : [id]; };
+function pick(h, add) {
+  add ||= multi; if (!h) { if (add) return; SEL = null; } else if (h.pv) { const ids = levelIds(h.pv); if (add && SEL?.pvs) { const s = new Set(SEL.pvs), on = ids.every(i => s.has(i)); for (const i of ids) on ? s.delete(i) : s.add(i); SEL = s.size ? {pvs: s} : null; } else SEL = {pvs: new Set(ids)}; }
+  else SEL = h.ob != null ? {ob: h.ob} : h.dev ? {dev: h.dev} : h.route ? {route: h.route} : {rail: h.rail}; mSel = SEL?.ob != null ? 'ob' + SEL.ob : null; showSel();
+}
+function pickMany(ids, add) { const all = new Set(ids.flatMap(levelIds)); if ((add || multi) && SEL?.pvs) for (const i of SEL.pvs) all.add(i); SEL = all.size ? {pvs: all} : null; mSel = null; showSel(); }
+function pickObj(id) {
+  const [k, v] = id.split(':'), W = shown.R.W; SEL = k === 'pv' ? {pvs: new Set([v])} : k === 'str' ? {pvs: new Set(W.pvs.filter(p => p.s === v).map(p => p.id))} : k === 'zone' ? {pvs: new Set(W.pvs.filter(p => p.z === v).map(p => p.id))} : k === 'le' ? {pvs: new Set(W.pvs.filter(p => !p.s && p.z === v).map(p => p.id))} : k === 'all' ? {pvs: new Set(W.pvs.map(p => p.id))} : k === 'rail' ? {rail: +v} : k === 'ob' ? {ob: +v} : {[k]: v};
+  if (SEL.pvs && !SEL.pvs.size) SEL = null; mSel = SEL?.ob != null ? 'ob' + SEL.ob : null; if (S.look !== '3d' && S.look !== 'bd') { S.look = '3d'; render(); $('r3').scrollIntoView({block: 'start', behavior: 'smooth'}); } showSel();
+}
+// Bỏ khỏi phần chọn những gì không còn trong công trình.
+function keepSel() { if (!SEL) return; const R = shown.R; if (SEL.pvs) { const has = new Set(R.W.pvs.map(p => p.id)); SEL = {pvs: new Set([...SEL.pvs].filter(i => has.has(i)))}; if (!SEL.pvs.size) SEL = null; } else if (SEL.ob != null && !R.obs?.[SEL.ob]) SEL = null; else if (R.n && (SEL.dev || SEL.route)) { const D = devices(R, S.V, geom(R)); if (SEL.dev ? !D.some(d => d.id === SEL.dev) : SEL.route === 'back' && !R.batt) SEL = null; } }
+function sendSel() { v3?.setSel(SEL); v3?.ghost(PLAN?.cells); bd?.setSel({on: SEL?.pvs ?? new Set(), ghost: PLAN?.cells}); if (bd && bd.state.sel !== mSel) bd.pick(mSel); }
+function showSel() { sendSel(); selBox(); }
+const mmx = a => a.map(x => VN(x * 1000)).join(' × ') + ' mm', noCode = 'Chưa có trong danh mục', dl = r => `<dl>${r.filter(Boolean).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`, ed = (k, t, x = '') => `<button type="button" class="ghost sm" data-ed="${k}" ${x}>${t}</button>`, opts = (l, v) => l.map(([k, t]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${t}</option>`).join('');
+const inN = (id, k, t, v, u = 'm') => `<label for="${id}">${t}<span class="inp"><input id="${id}" data-late="${k}" inputmode="decimal" autocomplete="off" value="${VN(v, 2)}"><i>${u}</i></span></label>`;
+const zoneSel = (k, v) => `<label for="sb-z">Zone<select id="sb-z" data-eq="${k}">${v ? '' : '<option value="" selected>Nhiều Zone</option>'}${opts([...shown.R.W.zones.map(z => [z.id, esc(z.name)]), ['new', 'Tạo Zone mới']], v)}</select></label>`;
+const srcOf = id => { const o = objectsOf(shown.R, shown.R.W, S); return o.boq.filter(b => b.of.includes(id)).slice(0, 5).map(b => `<li><span>${esc(b.name)}<small>${SRC[b.src]}</small></span><b>${VN(b.qty, 1)} ${esc(b.unit)}</b></li>`).join(''); }, inBoq = id => { const h = srcOf(id); return h ? `<h4>Vào dự toán</h4><ul class="wl">${h}</ul>` : ''; };
+// Khung thuộc tính của phần đang chọn. Cùng một nội dung cho bản đồ và 3D.
+function selBox() {
+  const e = $(S.look === 'bd' ? 'm-sel' : 'v3-sel'), f = document.activeElement; $(S.look === 'bd' ? 'v3-sel' : 'm-sel').innerHTML = ''; if (e.contains(f) && f.tagName === 'INPUT') return; const had = e.contains(f) ? f.id : '', R = shown.R; if (!R.n && !SEL) { e.innerHTML = ''; return; }
+  const W = R.W, two = !flatT(R.roofT) && R.faces === 2, V = S.V, way = V.way ?? {}, touch = matchMedia('(pointer:coarse)').matches, autoB = '<button type="button" class="ghost sm" data-v3="auto">Về vị trí tự động</button>', acts = l => l.some(Boolean) ? `<div class="acts sm">${l.filter(Boolean).join('')}</div>` : ''; let h = '';
+  if (SEL?.pvs) {
+    const L = W.pvs.filter(p => SEL.pvs.has(p.id)), ss = [...new Set(L.map(p => p.s))], zs = [...new Set(L.map(p => p.z))], fs = [...new Set(L.map(p => p.f))], one = L.length === 1 && L[0], G = geom(R), I = strInfo(ctxOf(R), W, linkInv(W, devices(R, V, G))), st = ss.length === 1 && ss[0] && I.find(s => s.id === ss[0]), full1 = st && st.n === L.length, zn = zs.length === 1 && W.zones.find(z => z.id === zs[0]), fullZ = zn && L.length === W.pvs.filter(p => p.z === zn.id).length && !full1, inv = [...new Set(L.map(p => I.find(s => s.id === p.s)?.inv).filter(Boolean))].map(i => 'Inverter ' + noOf(i));
+    h = `<h3>${one ? `Tấm pin ${one.id}` : fullZ ? `${esc(zn.name)}, ${L.length} tấm` : full1 ? `Chuỗi ${st.id}, ${st.n} tấm` : `${L.length} tấm pin`}</h3>` + dl([['Loại', `${esc(R.panel.name)}, ${pvCode(R.panel) || esc(R.panel.model ?? noCode)}`], ['Công suất', `${VN(L.length * R.panel.w / 1000, 2)} kWp`], two && ['Mặt mái', fs.length > 1 ? 'Cả hai mặt' : fs[0] ? 'Mái sau' : 'Mái trước'], ['Inverter', inv.join(', ') || 'Chưa có'], one && R.bad.has(one.id) && ['Tình trạng', 'Vướng vật khác hoặc ra ngoài mái']])
+      + `<div class="row2 keep"><label for="sb-s">Chuỗi<select id="sb-s" data-eq="str">${ss.length > 1 ? '<option value="-" selected>Nhiều chuỗi</option>' : ''}${opts([...I.filter(s => zs.includes(s.z)).map(s => [s.id, `${s.id}, ${s.n} tấm`]), ['', 'Tấm lẻ, chưa vào chuỗi'], ['new', 'Tạo chuỗi mới']], ss.length > 1 ? '-' : ss[0] ?? '')}</select></label>${zoneSel('zone', zn?.id)}${one ? inN('sb-u', 'u', 'Cách mép trái', one.u) + inN('sb-v', 'v', 'Cách diềm mái', one.v) : ''}</div>`
+      + acts([ed('copy', 'Sao chép'), ed('turn', 'Xoay 90°'), two && fs.length === 1 && ed('face', fs[0] ? 'Sang mái trước' : 'Sang mái sau'), ed('del', 'Xóa')]) + `<p class="hint">Kéo để dời.${touch ? '' : ' Shift và kéo để quét chọn, Ctrl và bấm để chọn thêm. Phím Delete xóa, R xoay, Ctrl + D sao chép, Ctrl + Z hoàn tác.'}</p>`;
+  } else if (SEL?.dev) {
+    const G = geom(R), D = devices(R, V, G), d = D.find(x => x.id === SEL.dev), K = linkInv(W, D), mine = Object.keys(K.str).filter(s => K.str[s] === d.id);
+    h = `<h3>${esc(d.name)}</h3>` + dl([d.tag !== 'luoi' && ['Mã Domi', d.known ? d.code : noCode], ['Rộng × cao × sâu', mmx(d.w3) + (d.real ? '' : ', hình minh họa')], d.kind === 'inv' && ['Chuỗi quản lý', mine.length ? mine.map(s => `<button type="button" class="link" data-pick="str:${s}">${s}</button>`).join(', ') : 'Chưa có chuỗi']])
+      + `<div class="row2 keep"><label for="sb-w">Tường<select id="sb-w" data-eq="wall">${opts(WALLS.map((t, i) => [i, t]), d.w)}</select></label>${zoneSel('dev', K.dev[d.id])}${inN('sb-du', 'du', 'Tâm cách góc tường', d.u)}${inN('sb-dz', 'dz', 'Đáy cao', d.z)}</div>` + acts([V.pos?.[d.id] && autoB, ['inv', 'bess'].includes(d.kind) && `<button type="button" class="ghost sm" data-step="may">Đổi loại, số lượng</button>`]) + inBoq(d.id) + '<p class="hint">Kéo để dời, dây đi theo.</p>';
+  } else if (SEL?.route) {
+    const G = geom(R), t = routes(R, G, devices(R, V, G), way).find(x => x.id === SEL.route);
+    if (t) h = `<h3>${esc(t.name)}</h3>` + dl([['Mã Domi', t.code || noCode], ['Quy cách', esc(t.spec)], [t.wires ? 'Dài trung bình' : 'Dài trên mô hình', VN(t.len, 1) + ' m' + (t.wires ? `, ${t.wires} dây` : '')]]) + (WAYS[t.id] ? `<p class="hint">${WAYS[t.id]}</p>` + acts([t.tray || t.id === 'ct' ? `<button type="button" class="ghost sm" data-v3="turn" aria-pressed="${!!way.turn}">Đi vòng phía bên kia nhà</button>` : '', wayKeys(t.id).some(k => way[k] != null && way[k] !== false) && autoB]) : '') + inBoq(t.id);
+  } else if (SEL?.rail != null) { const rl = railsOf(R), q = rl[SEL.rail], n = q ? Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]) : 0; h = `<h3>Rail nhôm</h3>` + dl([['Thanh này', `${VN(n, 2)} m`], ['Cả hệ', `${rl.length} thanh, ${VN(rl.reduce((t, q) => t + Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]), 0), 1)} m`]]) + `${railInput(R)}<p class="hint">${WAYS.rail} Khoảng cách áp cho mọi tấm, theo vùng kẹp hãng tấm pin cho phép.</p>` + acts([V.rail && autoB]); }
+  else if (S.look === 'bd' && mSel) h = mapSel();
+  else if (SEL?.ob != null) { const o = R.obs[SEL.ob]; h = `<h3>${esc(o.n)}</h3>` + dl([['Kích thước', `${VN(o.w, 2)} × ${VN(o.d, 2)} m, cao ${VN(o.h, 2)} m`], ['Vị trí', `cách trái ${VN(o.u, 2)} m, cách diềm ${VN(o.v, 2)} m`]]) + acts([`<button type="button" class="ghost sm" data-obdel="${SEL.ob}">Xóa</button>`]) + `<p class="hint">Kéo để dời. Đổi kích thước ở bước Mái.</p>`; }
+  else { const F = frameOf(R, geom(R)); h = `<p class="hint">Bấm vào tấm pin, thiết bị, máng, dây hoặc vật cản để xem và sửa. Bấm chọn rồi kéo để dời, dây và khối lượng đi theo.${F.n ? ` Khung thép: ${F.n} kèo, ${F.posts} cột mỗi kèo, ${F.xs} hàng xà gồ, khoảng ${VN(F.total)} m thép hộp. Cần kiểm tra chịu lực trước khi thi công.` : ''}</p>`; }
+  e.innerHTML = h; if (had) $(had)?.focus(); if (!past.length) $('v3-undo').hidden = true;
+}
+function setDev(id, n) { const R = shown.R, G = geom(R), D = devices(R, S.V, G), q = {...D.find(d => d.id === id), ...n}, c = clampDev(q, G); if (hits({...q, ...c}, D)) return say('Chỗ đó đang vướng thiết bị khác.', 3000), selBox(); mark(); S.V.pos = {...S.V.pos, [id]: {w: q.w, u: +c.u.toFixed(3), z: +c.z.toFixed(3)}}; S.V.use = true; render(); }
+// Ô nhập và ô chọn trong khung thuộc tính, thẻ Zone, PV Auto.
+function editInput(t, d) {
+  const ids = [...SEL?.pvs ?? []], k = d.eq ?? d.late, v = t.value, x = num(v); t.blur?.();
+  if (k === 'str') return v !== '-' && edit((C, W) => setStr(C, W, ids, v || null)) || selBox(); if (k === 'zone') return edit((C, W) => { if (v === 'new') { const z = newZone(C, W, ids); znOpen.add(z); } else toZone(C, W, ids, v); }); if (k === 'dev') return edit((C, W) => { const z = v === 'new' ? newZone(C, W) : v; znOpen.add(z); W.eq[SEL.dev] = z; }, false);
+  if (k === 'u' || k === 'v') { const ok = edit((C, W) => { const p = W.pvs.find(q => q.id === ids[0]); if (!p) return ''; p[k] = x; return badPv(C, W).has(p.id) ? 'Chỗ đó vướng tấm khác, vật cản hoặc ra ngoài mép mái.' : undefined; }); return ok || selBox(); }
+  if (k === 'wall') return setDev(SEL.dev, {w: +v}); if (k === 'du') return setDev(SEL.dev, {u: x}); if (k === 'dz') return setDev(SEL.dev, {z: x});
+  if (k === 'r' || k === 'c') { const s = strInfo(ctxOf(shown.R), shown.R.W).find(s => s.id === d.s), r = s.rect ? s.r : 1, c = s.rect ? s.c : s.n, f = t.id; const ok = edit((C, W) => shapeStr(C, W, d.s, k === 'r' ? +v : r, k === 'c' ? +v : c)); if (!ok) $('str-box').innerHTML = zoneBox(shown.R); return $(f)?.focus(); }
+  if (k === 'zname') return edit((C, W) => { W.zones.find(z => z.id === d.z).name = v.trim().slice(0, 40) || 'Zone ' + d.z.slice(1); }, false); if (k === 'zmax') return edit((C, W) => { const z = W.zones.find(z => z.id === d.z); if (x) z.max = Math.min(C.per, Math.max(1, Math.round(x))); else delete z.max; splitZone(C, W, d.z); }, false);
+  if (k === 'pv') { PA.v = v; if (PLAN) { PLAN = null; $('str-box').innerHTML = zoneBox(shown.R); sendSel(); } return; }
+  if (k[0] === 'p') { PA = {...PA, [k.slice(1)]: v}; if (k === 'pk') PA.v = ''; PLAN = null; $('str-box').innerHTML = zoneBox(shown.R); return sendSel(); }
+}
+function editKey(k, d) {
+  const ids = [...SEL?.pvs ?? []], n = ids.length;
+  if (k === 'auto') { toAuto(); fitKw(); return render(); } if (k === 'dropbad') return edit((C, W) => delPv(C, W, [...shown.R.bad]));
+  if (k === 'del' && n) { if (edit((C, W) => delPv(C, W, ids))) say(`Đã xóa ${n} tấm. ${undoLink}`, 5000); return; } if (k === 'copy' && n) return edit((C, W) => copyPv(C, W, ids)); if (k === 'turn' && n) return edit((C, W) => turnPv(C, W, ids)); if (k === 'face' && n) return edit((C, W) => facePv(C, W, ids, 1 - W.pvs.find(p => p.id === ids[0]).f));
+  if (k === 'znew') return edit((C, W) => { const z = newZone(C, W, ids); znOpen.add(z); PA.z = z; }, false); if (k === 'zdel') return edit((C, W) => delZone(W, d.z)); if (k === 'split') return edit((C, W) => splitZone(C, W, d.z)); if (k === 'join') return edit((C, W) => joinLoose(C, W, d.z)); if (k === 'sadd') return edit((C, W) => addStr(C, W, d.z)); if (k === 'sdel') return edit((C, W) => delPv(C, W, W.pvs.filter(p => p.s === d.s).map(p => p.id)));
+  if (k === 'plan') { const R = shown.R, C = ctxOf(R), v = num($('pa-v')?.value ?? ''); PA.v = $('pa-v')?.value ?? ''; const z = R.W.zones.some(q => q.id === PA.z) ? PA.z : R.W.zones[0].id, want = PA.k === 'max' ? Infinity : PA.k === 'kwp' ? Math.ceil(v * 1000 / R.panel.w - 1e-9) : Math.round(v); if (!want) return $('pa-v')?.focus(); PLAN = {...planPV(C, R.W, z, want, PA.f), want, ask: v}; if (S.look !== '3d' && S.look !== 'bd') { S.look = '3d'; return render(); } $('str-box').innerHTML = zoneBox(R); sendSel(); return $('str-box').querySelector('[data-ed=apply]')?.focus({preventScroll: true}); }
+  if (k === 'noplan') { PLAN = null; $('str-box').innerHTML = zoneBox(shown.R); return sendSel(); }
+  if (k === 'apply' && PLAN) { const P = PLAN; PLAN = null; if (!S.O && PA.f === 'all' && P.n % 2 === 0) { mark(); S.n = P.n; fitKw(); render(); if (shown.R.n === P.n) return; Object.assign(S, JSON.parse(past.pop())); render(); } return edit((C, W) => { applyPV(C, W, P); }); }
+}
+function editKeys(e) {
+  if (e.key === 'Escape' && bd?.state.mode) return bd.clear(); if (S.tab !== 'thiet-ke' || e.defaultPrevented || document.querySelector('dialog[open]') || e.target.matches?.('input:not([type=checkbox]),select,textarea')) return; const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey, n = SEL?.pvs?.size, stop = () => e.preventDefault();
+  if (c && k === 'z') { stop(); return undo(e.shiftKey); } if (c && k === 'y') { stop(); return undo(true); } if (!['3d', 'bd'].includes(S.look)) return;
+  if (k === 'escape') { if (PLAN) return editKey('noplan'); if (SEL || mSel) pick(null, multi = false); return kit(); } if (c && k === 'a' && $('r3').contains(e.target)) { stop(); return pickObj('all:'); } if (c && k === 'd' && n) { stop(); return editKey('copy'); }
+  if (k === 'delete' || k === 'backspace') { if (n) { stop(); return editKey('del'); } if (SEL?.ob != null) { stop(); mark(); S.D.obs = S.D.obs.filter((_, i) => i !== SEL.ob); if (!S.D.obs.length) delete S.D.obs; SEL = mSel = null; obsNew = true; return render(); } } if (k === 'r' && !c && n) return editKey('turn');
+  const a = {arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, 1], arrowdown: [0, -1]}[k]; if (a && S.look === 'bd' && n) { stop(); const s = e.shiftKey ? .01 : .1; edit((C, W) => { const L = W.pvs.filter(p => SEL.pvs.has(p.id)); for (const p of L) { p.u += a[0] * s; p.v += (p.f ? -1 : 1) * a[1] * s; } const b = badPv(C, W); return L.some(p => b.has(p.id)) ? 'Vướng vật khác hoặc ra ngoài mép mái.' : undefined; }); }
+}
+// Bước Mái: bố trí tự động và các thẻ Zone.
+function zoneBox(R) {
+  const W = R.W, C = ctxOf(R), G = R.n ? geom(R) : null, link = R.n ? linkInv(W, devices(R, S.V, G)) : null, I = strInfo(C, W, link), two = !flatT(R.roofT) && R.faces === 2, many = W.zones.length > 1, dis = R.units ?? 0, bad = [], z0 = W.zones.some(z => z.id === PA.z) ? PA.z : W.zones[0].id;
+  if (R.bad?.size) bad.push(['bad', `${R.bad.size} tấm vướng vật khác hoặc ra ngoài mái, đang tô đỏ trên bản đồ. <button type="button" class="link" data-ed="auto">Tự bố trí lại</button> hoặc <button type="button" class="link" data-ed="dropbad">bỏ các tấm này</button>.`]);
+  const short = I.filter(s => s.n < (R.phase === 3 ? 6 : 4) && s.n), long = I.filter(s => s.n > R.perStr); if (long.length) bad.push(['bad', `Chuỗi ${long.map(s => s.id).join(', ')} quá dài. ${esc(R.inv?.name ?? 'Inverter')} nhận nhiều nhất ${R.perStr} tấm mỗi chuỗi.`]); if (S.O && short.length) bad.push(['', `Chuỗi ${short.map(s => s.id).join(', ')} ngắn, điện áp có thể chưa đủ để inverter chạy.`]); if (S.O && !R.evenStr && I.length > 1) bad.push(['', 'Các chuỗi không bằng nhau thì cắm vào ngõ MPPT riêng, không đấu song song.']);
+  const P = PLAN, diff = P && PA.k === 'kwp' ? P.kwp - P.ask : 0, num1 = PA.v !== '' ? PA.v : PA.k === 'kwp' ? VN(R.kwp, 2) : PA.k === 'n' ? VN(many ? W.pvs.filter(p => p.z === z0).length : R.n) : '';
+  const sel = (s, k, v, m) => `<select data-eq="${k}" data-s="${s.id}" id="st-${s.id}-${k}" aria-label="${k === 'r' ? 'Số hàng' : 'Số cột'} chuỗi ${s.id}">${Array.from({length: Math.max(m, v)}, (_, x) => `<option ${x + 1 === v ? 'selected' : ''}>${x + 1}</option>`).join('')}</select>`;
+  return `<h3>Bố trí tự động</h3><div class="pa"><select data-eq="pk" id="pa-k" aria-label="Tính theo">${opts([['n', 'Theo số tấm'], ['kwp', 'Theo công suất'], ['max', 'Tối đa mái']], PA.k)}</select>${PA.k === 'max' ? '' : `<span class="inp"><input id="pa-v" data-late="pv" inputmode="decimal" autocomplete="off" aria-label="Mục tiêu" value="${num1}"><i>${PA.k === 'kwp' ? 'kWp' : 'tấm'}</i></span>`}${many ? `<select data-eq="pz" id="pa-z" aria-label="Zone">${opts(W.zones.map(z => [z.id, esc(z.name)]), z0)}</select>` : ''}${two ? `<select data-eq="pf" id="pa-f" aria-label="Mặt mái">${opts([['all', 'Cả hai mặt mái'], ['0', 'Mái trước'], ['1', 'Mái sau']], PA.f)}</select>` : ''}</div>`
+    + (P ? `<p class="note ${P.short ? 'bad' : 'ok'}">${P.short ? `Chỉ đủ chỗ cho ${P.n} tấm, cần ${P.want}.` : `Đặt được ${P.n} tấm`}${P.short ? ' Được' : ','} ${VN(P.kwp, 2)} kWp, ${P.m} chuỗi.${diff > .005 && !P.short ? ` Hơn mục tiêu ${VN(diff, 2)} kWp vì lấy tròn tấm.` : ''} Hình xanh là phương án xem trước.</p><div class="acts sm"><button type="button" class="cta sm" data-ed="apply">Áp dụng</button>${ed('noplan', 'Bỏ')}</div>` : `<div class="acts sm">${ed('plan', 'Xem trước')}${S.O ? ed('auto', 'Về tự bố trí') : ''}</div><p class="hint">${S.O ? 'Mặt bằng đang có phần chỉnh tay.' : 'Hệ thống đang tự bố trí. Kéo hoặc sửa tấm nào thì phần đó được giữ lại.'}</p>`)
+    + `<h3>Zone và chuỗi</h3>` + W.zones.map(z => { const mine = I.filter(s => s.z === z.id), pv = W.pvs.filter(p => p.z === z.id), le = pv.filter(p => !p.s), inv = link ? Object.keys(link.dev).filter(d => /^inv/.test(d) && link.dev[d] === z.id) : [];
+      return `<details class="zn" data-zn="${z.id}" ${znOpen.has(z.id) ? 'open' : ''}><summary><b>${esc(z.name)}</b><span>${pv.length} tấm, ${mine.length} chuỗi, ${inv.length ? `${inv.length} inverter` : 'chưa có inverter'}</span></summary>${mine.length ? `<ul class="strs"><li class="sh"><span></span><span>Hàng</span><span></span><span>Cột</span><span></span><span></span></li>${mine.map(s => `<li><button type="button" class="link" data-pick="str:${s.id}">${s.id}</button>${s.rect ? `${sel(s, 'r', s.r, 8)}<span>×</span>${sel(s, 'c', s.c, Math.min(R.perStr || 20, 30))}` : `<span class="wide">${s.n} tấm, xếp tự do</span>`}<span class="to">${s.inv ? 'Inverter ' + noOf(s.inv) : 'Chưa có inverter'}</span><button type="button" class="x" data-ed="sdel" data-s="${s.id}" aria-label="Xóa chuỗi ${s.id} và các tấm của nó">×</button></li>`).join('')}</ul>` : '<p class="hint">Chưa có tấm pin. Dùng Bố trí tự động ở trên cho Zone này, hoặc chọn tấm rồi đổi Zone.</p>'}
+        ${le.length ? `<p class="note">${le.length} tấm lẻ chưa vào chuỗi. <button type="button" class="link" data-pick="le:${z.id}">Chọn</button> <button type="button" class="link" data-ed="join" data-z="${z.id}">Ghép tự động</button></p>` : ''}
+        <div class="acts sm">${pv.length ? `<button type="button" class="ghost sm" data-pick="zone:${z.id}">Chọn cả Zone</button>` : ''}${ed('sadd', 'Thêm chuỗi', `data-z="${z.id}"`)}</div><details class="zo2"><summary>Tùy chọn</summary><div class="row2 keep"><label for="zn-${z.id}">Tên Zone<span class="inp"><input id="zn-${z.id}" data-late="zname" data-z="${z.id}" autocomplete="off" value="${esc(z.name)}"></span></label><label for="zm-${z.id}">Tối đa mỗi chuỗi<span class="inp"><input id="zm-${z.id}" data-late="zmax" data-z="${z.id}" inputmode="numeric" autocomplete="off" value="${z.max ?? ''}" placeholder="${R.perStr ?? ''}"><i>tấm</i></span></label></div><div class="acts sm">${pv.length ? ed('split', 'Chia lại chuỗi', `data-z="${z.id}"`) : ''}${many ? ed('zdel', 'Bỏ Zone', `data-z="${z.id}"`) : ''}</div></details></details>`; }).join('')
+    + `<div class="acts sm">${ed('znew', SEL?.pvs ? `Tạo Zone từ ${SEL.pvs.size} tấm đang chọn` : 'Tạo Zone mới')}</div>` + bad.map(([c, t]) => `<p class="note ${c}">${t}</p>`).join('');
+}
+document.addEventListener('toggle', e => { const z = e.target.dataset?.zn; if (z) e.target.open ? znOpen.add(z) : znOpen.delete(z); const o = e.target.dataset?.og; if (o) { if (e.target.open) { oOpen = o; for (const x of document.querySelectorAll('[data-og]')) if (x !== e.target) x.open = false; } else if (oOpen === o) oOpen = ''; } }, true);
+// Danh sách mọi đối tượng và nguồn của từng dòng khối lượng.
+const OGRP = [['str', 'Zone và chuỗi', ['zone', 'str']], ['pv', 'Tấm pin', ['pv']], ['rail', 'Rail', ['rail']], ['dev', 'Inverter, tủ điện, pin lưu trữ', ['inv', 'db', 'main', 'prio', 'bess', 'meter']], ['route', 'Tuyến cáp', ['route']], ['ob', 'Vật cản', ['ob']]];
+function objView(R) {
+  const W = R.W, O = objectsOf(R, W, S), nz = id => esc(W.zones.find(z => z.id === id)?.name ?? ''), key = o => o.k === 'rail' ? 'rail:' + o.attrs.i : o.k === 'ob' ? 'ob:' + o.i : ['pv', 'str', 'zone', 'route'].includes(o.k) ? `${o.k}:${o.id}` : 'dev:' + o.id, rel = o => o.k === 'str' ? o.rel.inv ? 'Inverter ' + noOf(o.rel.inv) : 'Chưa có inverter' : o.k === 'pv' ? o.rel.str ? `Chuỗi ${o.rel.str}${o.rel.inv ? ', inverter ' + noOf(o.rel.inv) : ''}` : 'Tấm lẻ' : o.k === 'inv' ? o.rel.str.join(', ') || 'Chưa có chuỗi' : '';
+  $('objs').innerHTML = OGRP.map(([k, t, ks]) => { const L = O.list.filter(o => ks.includes(o.k)); if (!L.length) return ''; const cut = L.slice(0, 200); return `<details class="fold og" data-og="${k}" ${oOpen === k ? 'open' : ''}><summary>${t}<b>${L.length}</b></summary><div class="scroll"><table class="ot"><thead><tr><th>ID</th><th>Đối tượng</th><th>Zone</th><th>Thuộc về</th><th class="r">Khối lượng</th></tr></thead><tbody>${cut.map(o => `<tr><td><button type="button" class="link" data-pick="${key(o)}">${esc(o.id.toUpperCase())}</button></td><td>${esc(o.name)}<small>${esc([o.code, o.at].filter(Boolean).join(', '))}</small></td><td>${o.k === 'zone' ? '' : nz(o.zone)}</td><td>${esc(rel(o))}</td><td class="r">${VN(o.qty, 2)} ${o.unit}<small>${o.how}</small></td></tr>`).join('')}</tbody></table></div>${L.length > cut.length ? `<p class="hint">Đang hiện 200 trên ${VN(L.length)}. Danh sách đủ nằm trong Excel nội bộ.</p>` : ''}</details>`; }).join('')
+    + `<details class="fold og" data-og="boq" ${oOpen === 'boq' ? 'open' : ''}><summary>Khối lượng lấy từ đâu<b>${O.boq.length} dòng</b></summary><div class="scroll"><table class="ot"><thead><tr><th>Hạng mục</th><th>Nguồn</th><th>Từ đối tượng</th><th class="r">Khối lượng</th></tr></thead><tbody>${O.boq.map(b => `<tr><td>${esc(b.name)}<small>${esc(b.code)}</small></td><td><span class="src ${b.src}">${SRC[b.src]}</span></td><td>${b.of.length > 3 ? `${b.of.length} đối tượng` : esc(b.of.join(', ').toUpperCase())}</td><td class="r">${VN(b.qty, 1)} ${esc(b.unit)}</td></tr>`).join('')}</tbody></table></div><p class="hint">Mỗi dòng chỉ tính một lần. ${S.V.use ? '' : 'Dây đang tính theo chiều dài nhập hoặc mức tạm. Bật Lấy chiều dài dây trên mô hình 3D ở bước Đi dây để đo theo tuyến.'}</p></details>`;
+}
 
 // ---------- Bảng đơn giá: giá net × hệ số = giá bán ----------
 const SEC = [['panel', 'Tấm pin', ['panel'], 'đ/Wp'], ['inv', 'Inverter', ['inv'], 'đ/bộ'], ['bess', 'Pin lưu trữ', ['bess'], 'đ/bộ'], ['frame', 'Khung, rail và phụ kiện', ['frame']], ['tube', 'Ống và máng cáp', ['tube']], ['dc', 'Dây DC', ['dc']], ['ac', 'Dây AC và tín hiệu', ['ac']], ['db', 'Tủ điện và đo đếm', ['db']], ['pe', 'Tiếp địa', ['pe']], ['work', 'Nhân công, vận chuyển, khác', ['work', 'ship', 'stand', 'other']]];
@@ -287,30 +397,35 @@ $('open-norm').onclick = () => openNorm();
 async function saveNet() { const b = B(), G = {}; for (const k in b.G) { const {own, ...g} = b.G[k]; G[k] = g; } const ok = await saveFile(`Bang-gia-Domi-${today()}.json`, new Blob([JSON.stringify({loai: 'domi-gia', date: today(), H0: b.H0, H: b.H, G, N: P.N})], {type: 'application/json'})); nMsg = ok === true ? 'Đã lưu bảng giá. File này có giá net, đừng gửi khách.' : ok; norm(); }
 
 // ---------- Bản đồ ----------
-let bd = null, mSel = null, mMsg = '', mAsk = 0; const isLive = () => !window.claude && S.M?.lat != null && !image();
+let bd = null, mSel = null, mMsg = '', mAsk = 0; let bare = null;   // công trình đã chọn vẽ không cần ảnh
+const addrOf = () => S.pname?.trim() ? [S.pname.trim(), S.prov && !S.pname.includes(S.prov) ? S.prov : ''].filter(Boolean).join(', ') : '';
+// Bản trên GitHub nhúng được Google Maps: theo tọa độ nếu có, chưa có thì theo địa chỉ công trình.
+const isLive = () => window.claude || image() ? false : S.M?.lat != null ? true : addrOf() ? {q: addrOf(), lat: TINH[S.prov]?.[0] ?? 16} : false;
 const setM = (o, sel) => { S.M = {...S.M, ...o}; if (sel) mSel = sel; };
 function needJob() { S.job ??= jid(); return S.job; }
 function showMap(R) {
   bd ??= BanDo($('m-stage'), {
-    mode: () => mapTools(), pick: k => { mSel = k; mapSel(); }, bad: t => say(t, 4000), measure: d => { mAsk = d; mapTools(); $('m-real')?.focus(); },
-    map: (o, sel) => { setM(o, sel === 'nb' ? 'nb' + (o.nb.length - 1) : sel); if (o.a != null) S.D.huong = huongOf(AZ(o.a)); render(); },
-    edit: o => { setM({O: o.O, a: o.a}); S.D.len = o.len; S.roof = o.roof; S.D.huong = huongOf(AZ(o.a)); fitKw(); render(); bd.fit(); },
-    obs: (l, sel) => { S.D.obs = l; mSel = sel ?? mSel; obsNew = true; render(); },
+    mode: () => { mapTools(); if (bd.state.mode) $('m-ask').hidden = true; $('m-lv').hidden = !!bd.state.mode; }, pick: k => { mSel = k; SEL = k?.startsWith('ob') ? {ob: +k.slice(2)} : null; showSel(); }, mark, put: putPv, tap: (id, add) => pick(id ? {pv: id} : null, add), many: pickMany, done: () => { useModel(); render(); }, bad: t => say(t, 4000), measure: d => { mAsk = d; mapTools(); $('m-real')?.focus(); },
+    map: (o, sel) => { mark(); setM(o, sel === 'nb' ? 'nb' + (o.nb.length - 1) : sel); if (o.a != null) S.D.huong = huongOf(AZ(o.a)); render(); },
+    edit: o => { mark(); setM({O: o.O, a: o.a}); S.D.len = o.len; S.roof = o.roof; S.D.huong = huongOf(AZ(o.a)); fitKw(); render(); bd.fit(); },
+    obs: (l, sel) => { mark(); S.D.obs = l; mSel = sel ?? mSel; obsNew = true; render(); },
   });
-  const M = S.M, im = image(); set($('m-link'), M?.link ?? (M?.lat != null ? `${M.lat}, ${M.lng}` : '')); $('m-open').href = mapURL(M, [S.pname, S.prov].filter(Boolean).join(', ')); $('m-open').textContent = M?.lat != null || !S.pname ? 'Mở ảnh vệ tinh' : 'Tìm địa chỉ trên Google Maps';
-  const lv = isLive(), st = mMsg ? ['bad', mMsg] : !im && !lv ? ['', window.claude || M?.lat != null ? 'Bấm Mở ảnh vệ tinh, chụp màn hình khu nhà có cả thanh tỷ lệ ở góc dưới, quay lại đây bấm Ctrl + V hoặc Chọn ảnh.' : 'Dán link Google Maps của công trình để hiện ảnh vệ tinh.'] : im && !M?.cal ? ['bad', 'Ảnh chưa đúng tỷ lệ. Bấm Tỷ lệ, chấm hai đầu thanh tỷ lệ trên ảnh rồi nhập số mét.'] : !M?.O ? ['', 'Bấm Chấm mái rồi chấm 3 điểm. Hoặc kéo khung cam vào đúng nhà.'] : ['ok', `Mái ${VN(R.len, 1)} × ${VN(geom(R).W, 1)} m nhìn từ trên, mặt trước nhìn hướng ${HUONG[R.huong ?? huongOf(AZ(M.a ?? angOf('N')))][0]}. Đặt được ${VN(shown?.E.cap ?? 0)} tấm.`];
-  $('m-msg').innerHTML = `<p class="note ${st[0]}">${st[1]}</p>`; bd.show(R, M, im, lv); if (bd.state.sel !== mSel) bd.pick(mSel); mapTools(); mapSel();
+  const M = S.M, im = image(); set($('m-link'), M?.link ?? (M?.lat != null ? `${M.lat}, ${M.lng}` : '')); $('m-open').href = mapURL(M, addrOf());
+  const lv = isLive(), ask = !im && !lv && !M?.O && bare !== (S.job ?? '') && !bd.state.mode, st = mMsg ? ['bad', mMsg] : !im && !lv ? ['', window.claude || M?.lat != null ? 'Bấm Mở ảnh vệ tinh, chụp màn hình khu nhà có cả thanh tỷ lệ ở góc dưới, quay lại đây bấm Ctrl + V hoặc Chọn ảnh.' : 'Dán link Google Maps của công trình để hiện ảnh vệ tinh.'] : lv?.q ? ['', 'Google Maps đang mở theo địa chỉ công trình. Kéo nền để tìm đúng nhà, kéo khung cam vào mái. Lệch xa thì dán link Google Maps của nhà.'] : im && !M?.cal ? ['bad', 'Ảnh chưa đúng tỷ lệ. Bấm Tỷ lệ, chấm hai đầu thanh tỷ lệ trên ảnh rồi nhập số mét.'] : !M?.O ? ['', 'Bấm Chấm mái rồi chấm 3 điểm. Hoặc kéo khung cam vào đúng nhà.'] : ['ok', `Mái ${VN(R.len, 1)} × ${VN(geom(R).W, 1)} m nhìn từ trên, mặt trước nhìn hướng ${HUONG[R.huong ?? huongOf(AZ(M.a ?? angOf('N')))][0]}. Đặt được ${VN(shown?.E.cap ?? 0)} tấm.`];
+  $('m-msg').innerHTML = ask && !mMsg ? '' : `<p class="note ${st[0]}">${st[1]}</p>`; $('m-ask').hidden = !ask;
+  if (ask) $('m-ask').innerHTML = `<b>Chưa có ảnh vệ tinh</b><p>${window.claude ? 'Bản chạy trong Claude không tự tải được ảnh Google Maps. Mở bản đồ, chụp màn hình khu nhà có cả thanh tỷ lệ ở góc dưới, rồi quay lại đây bấm ' + (matchMedia('(pointer:coarse)').matches ? 'Chọn ảnh.' : 'Ctrl + V.') : 'Nhập địa chỉ công trình hoặc dán link Google Maps để hiện ảnh vệ tinh.'}</p><div><a class="cta" target="_blank" rel="noopener" href="${esc(mapURL(M, addrOf()))}">Mở ảnh vệ tinh</a><button type="button" class="ghost" data-bd="img">Chọn ảnh</button><button type="button" class="link" data-bd="bare">Vẽ không cần ảnh</button></div>`;
+  bd.show(R, M, im, lv, S.hide.map ?? [], mapMv); v3bar(); mapKit(); kit(); if (bd.state.sel !== mSel) bd.pick(mSel); mapTools(); sendSel(); selBox();
 }
 function mapTools() {
   const im = image(), m = bd?.state.mode;
   $('m-tools').innerHTML = mAsk ? `<label for="m-real">Đoạn vừa chấm dài<span class="inp"><input id="m-real" inputmode="decimal" autocomplete="off"><i>m</i></span></label><button type="button" class="cta" data-bd="set">Xong</button><button type="button" class="ghost" data-bd="no">Bỏ</button>`
-    : `<button type="button" class="ghost sm" data-bd="img">${im ? 'Đổi ảnh' : 'Chọn ảnh'}</button>${im ? `<button type="button" class="ghost sm${!S.M?.cal && m !== 'do' ? ' hot' : ''}" data-bm="do" aria-pressed="${m === 'do'}">Tỷ lệ</button>` : ''}${MODES.map(([k, t]) => `<button type="button" class="ghost sm" data-bm="${k}" aria-pressed="${m === k}">${t}</button>`).join('')}${isLive() ? '' : '<span class="zo"><button type="button" class="ghost sm" data-bz="1.3" aria-label="Phóng to">+</button><button type="button" class="ghost sm" data-bz="0.77" aria-label="Thu nhỏ">−</button><button type="button" class="ghost sm" data-bz="fit">Vừa khung</button></span>'}`;
+    : `<button type="button" class="ghost sm" data-bd="img">${im ? 'Đổi ảnh' : 'Chọn ảnh'}</button>${im ? `<button type="button" class="ghost sm${!S.M?.cal && m !== 'do' ? ' hot' : ''}" data-bm="do" aria-pressed="${m === 'do'}">Tỷ lệ</button>` : ''}${MODES.map(([k, t]) => `<button type="button" class="ghost sm" ${k === 'mai' && S.M?.lock ? 'disabled title="Mở khóa trước"' : ''} data-bm="${k}" aria-pressed="${m === k}">${t}</button>`).join('')}${isLive() ? '' : '<span class="zo"><button type="button" class="ghost sm" data-bz="1.3" aria-label="Phóng to">+</button><button type="button" class="ghost sm" data-bz="0.77" aria-label="Thu nhỏ">−</button></span>'}`;
 }
 function mapSel() {
-  const e = $('m-sel'), i = +(mSel ?? '').slice(2); if (e.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; let h = '';
+  const i = +(mSel ?? '').slice(2); let h = '';
   if (mSel?.startsWith('ob') && S.D.obs?.[i]) { const o = S.D.obs[i]; h = `<label for="ms-n">Vật cản<select id="ms-n" data-ob="${i}" data-ok="n">${OBS_N.map(([n]) => `<option ${n === o.n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label for="ms-h">Cao<span class="inp"><input id="ms-h" data-ob="${i}" data-ok="h" inputmode="decimal" value="${VN(o.h, 2)}"><i>m</i></span></label><button type="button" class="ghost" data-obdel="${i}">Xóa</button>`; }
   else if (mSel?.startsWith('nb') && S.M?.nb?.[i]) { const b = S.M.nb[i]; h = `<label for="ms-f">Nhà bên, số tầng<span class="inp"><input id="ms-f" data-nb="${i}" inputmode="numeric" value="${b.fl}"><i>tầng</i></span></label><button type="button" class="ghost" data-nbdel="${i}">Xóa</button>`; }
-  e.innerHTML = h;
+  return h;
 }
 function setLink(v) {
   const p = readLoc(v); mMsg = ''; if (!p) { if (S.M) { delete S.M.lat; delete S.M.lng; delete S.M.link; } return render(); } if (p.err) { mMsg = p.err; return showMap(shown.R); }
@@ -322,7 +437,7 @@ function setScale() { const m = num($('m-real').value); if (!m) return $('m-real
 // ---------- Công trình ----------
 const kindN = {home: 'Nhà ở', biz: 'Kinh doanh', prod: 'Sản xuất'}; let lastId = 0; const jid = () => { const t = lastId = Math.max(Date.now(), lastId + 1000), d = new Date(t), p = x => String(x).padStart(2, '0'); return `DM${String(d.getFullYear()).slice(2)}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
 let jobKeyAt = '', blankKey = '', autoT, jOpen = null, jF = '', jQ = '', jBin = false;
-const keyOf = ({tab, step, look, page, yaw, src, years, scenes, sheet, status, note, job, ...k}) => JSON.stringify(k), jobKey = () => keyOf(S), named = () => S.owner || S.phone || S.pname || S.job && jobGet(S.job), edited = () => S.job || jobKey() !== blankKey;
+const keyOf = ({O, tab, step, look, page, yaw, src, years, scenes, hide, sheet, status, note, job, ...k}) => JSON.stringify(O ? {...k, O} : k), jobKey = () => keyOf(S), named = () => S.owner || S.phone || S.pname || S.job && jobGet(S.job), edited = () => S.job || jobKey() !== blankKey;
 const nameOf = j => j.owner || j.pname || 'Khách chưa đặt tên';
 const jobOf = () => { S.job ??= jid(); const R = shown.R.n ? shown.R : shown.E; return {id: S.job, at: Date.now(), owner: S.owner, phone: S.phone, pname: S.pname, prov: S.prov, kind: kindN[S.type], bill: S.bill, kwh: S.kwh, day: S.day, sum: {kwp: R.kwp, n: R.n, panel: PANELS[S.D.panel]?.name ?? PANELS.ja640.name, inv: R.inv ? inverterOf(R) : '', batt: R.batt || 0, total: R.total ?? R.cost, save: R.n ? gain(R) : 0, payback: R.payback}, s: structuredClone(slim(S))}; };
 // Có tên khách thì mọi thay đổi tự lưu vào danh sách, không cần bấm gì và không hiện thông báo.
@@ -356,7 +471,7 @@ function jobRow(j, t) {
   <div class="j2"><div><h3>Nhật ký</h3><div class="jl"><input id="j-log-${id}" aria-label="Ghi nhật ký" placeholder="Vừa làm gì với khách này" autocomplete="off"><button type="button" class="ghost sm" data-jlog="${id}">Ghi</button></div><ul>${(j.log ?? []).slice(0, 12).map(l => `<li><small>${new Date(l.at).toLocaleDateString('vi-VN')}</small>${esc(l.t)}</li>`).join('')}</ul></div><div><h3>Các bản đã lưu</h3>${j.hist?.length ? `<ul>${j.hist.map((h, i) => `<li><small>${new Date(h.at).toLocaleString('vi-VN', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}</small>${esc(h.why)}, ${VN(h.kwp, 2)} kWp, ${money(h.total)} <button type="button" class="link" data-jver="${id}" data-i="${i}">Mở bản này</button></li>`).join('')}</ul>` : '<p class="hint">Bấm Lưu công trình hoặc xuất file thì có một bản ở đây.</p>'}</div></div>
   <div class="acts sm">${j.s?.M?.lat != null ? `<a class="ghost sm" href="${pinURL(j.s.M)}" target="_blank" rel="noopener">Xem vị trí</a>` : ''}<button type="button" class="ghost sm" data-jdup="${id}">Nhân bản</button><button type="button" class="ghost sm" data-jform="${id}">Xuất phiếu đầu bài</button><button type="button" class="ghost sm" data-jdel="${id}">Xóa</button></div></div>` : ''}</article>`;
 }
-const loadS = j => { const keep = {tab: S.tab}; S = {...structuredClone(BASE), ...structuredClone(j.s ?? {}), ...keep, job: j.id ?? null}; for (const k of ['owner', 'phone', 'pname']) if (j[k] != null) S[k] = j[k]; S.V ??= {}; S.D ??= {}; S.scenes ??= []; dirty = ''; mSel = null; mMsg = ''; mAsk = 0; bd?.clear(); obsNew = true; sync(); fitKw(); jobKeyAt = jobKey(); getImage(); };
+const loadS = j => { past = []; ahead = []; SEL = PLAN = null; dirty = ''; const keep = {tab: S.tab}; S = {...structuredClone(BASE), ...structuredClone(j.s ?? {}), ...keep, job: j.id ?? null}; for (const k of ['owner', 'phone', 'pname']) if (j[k] != null) S[k] = j[k]; S.V ??= {}; S.D ??= {}; S.scenes ??= []; S.hide ??= {}; dirty = ''; mapMv = false; if (v3?.state.G && S.tab) { v3.go('all', true); } mSel = null; mMsg = ''; mAsk = 0; bd?.clear(); obsNew = true; sync(); fitKw(); jobKeyAt = jobKey(); getImage(); };
 const getImage = () => { const id = S.job; if (id && !(id in anh.mem)) anhGet(id).then(im => { if (im && S.job === id) render(); }); };
 const reset = (s, tab) => { loadS(s); if (!s.id) blankKey = jobKey(); go(tab); };
 const openJob = (id, s) => { const j = jobGet(id); if (!j) return; keepNow(); if (s) addVer('Trước khi mở bản cũ'); reset(s ? {...j, s} : j, shown.R.n && j.s?.D?.len ? 'thiet-ke' : 'du-toan'); if (s) { jobKeyAt = ''; auto(); } };
@@ -379,7 +494,7 @@ async function loadForm(f) {
 }
 async function giveForm(blank, j) { if (busy) return; busy = true; say('Đang tạo file...', 0); try { const own = !j || j.id === S.job, s = blank ? null : own ? S : {...structuredClone(BASE), ...j.s}, Q = own || blank ? shown.R.quote?.length ? shown.R.quote : shown.E.quote : j.s ? quoteOf(j) : []; const f = await makeDauBai(s, blank ? null : j ?? jobGet(S.job), Q ?? [], s?.prices), ok = await saveFile(f.name, f.blob); say(ok === true ? 'Đã lưu phiếu đầu bài vào máy.' : ok, ok === true ? 2000 : 6000); } catch (e) { console.error(e); say('Chưa tạo được phiếu. Tải lại trang rồi bấm lại.', 6000); } busy = false; }
 // Tính lại báo giá của một công trình khác mà không mở nó ra.
-function quoteOf(j) { const keep = S, sh = shown; try { S = {...structuredClone(BASE), ...structuredClone(j.s), job: null}; sync(); const E = estimate(est(), S.n), R = real(E); return R.n ? R.quote : E.quote; } catch { return []; } finally { S = keep; shown = sh; } }
+function quoteOf(j) { const keep = S, sh = shown; try { S = {...structuredClone(BASE), ...structuredClone(j.s), job: null}; sync(); adopt(); const E = estimate(est(), S.n), R = real(E); return R.n ? R.quote : E.quote; } catch { return []; } finally { S = keep; shown = sh; } }
 async function listDo(k) {
   $('j-menu').hidden = true; if (k === 'load' || k === 'restore') return $('file-in').click(); if (k === 'sync') return syncAll(); if (k === 'blank') return giveForm(true); if (k === 'bin') { jBin = !jBin; return tabJobs(); }
   const f = k === 'xlsx' ? await makeList(jobsAll()) : {name: `Cong-trinh-Domi-${today()}.json`, blob: new Blob([JSON.stringify({loai: 'domi-cong-trinh', jobs: jobsAll()})], {type: 'application/json'})}, ok = await saveFile(f.name, f.blob); say(ok === true ? 'Đã lưu file vào máy.' : ok, ok === true ? 2000 : 6000);
@@ -387,27 +502,35 @@ async function listDo(k) {
 
 // ---------- Xuất file ----------
 let busy = false; let sayT; const say = (t, ms = 2000) => { const e = $('out-msg'); clearTimeout(sayT); e.innerHTML = t; e.hidden = !t; if (t && ms) sayT = setTimeout(() => { e.hidden = true; }, ms); }, menu = on => { $('out-list').hidden = !on; $('out-btn').setAttribute('aria-expanded', on); };
+// File SketchUp: một .zip gồm file .rb chạy trong Ruby Console, ảnh bản đồ và model.json. Skill là gói để AI dựng model theo chuẩn Domi.
+async function makeSkp(R, kind) {
+  await need('skill-zip.js'); if (kind === 'skill') return {name: 'domi-sketchup.zip', blob: zipOf(Object.entries(SKILLZIP).map(([k, v]) => ['domi-sketchup/' + k, v]))};
+  const M = skModel(R, S.V, {ten: S.pname || S.owner, mau: LOOK.roof[colOf(R)][1], hide: S.hide, khoa: S.M?.lock}), L = [['domi-model.rb', skRuby(M, SKILLZIP['scripts/domi_model.rb'])], ['model.json', JSON.stringify(M, null, 1)], ['HUONG-DAN.txt', SKHELP.replace('ten-file.rb', 'domi-model.rb')]], im = R.map3?.img;
+  if (M.ban_do && im) { const c = document.createElement('canvas'), i = new Image(); i.src = im.src ?? im; await i.decode(); c.width = i.naturalWidth; c.height = i.naturalHeight; c.getContext('2d').drawImage(i, 0, 0); const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .9)); L.push(['ban-do.jpg', new Uint8Array(await b.arrayBuffer())]); }
+  return {name: fileName('SketchUp', R, 'zip'), blob: zipOf(L)};
+}
 async function out(kind) {
   menu(false); if (kind === 'dau') return giveForm(false); if (busy) return; if (!shown.R.n) return say('Mái chưa đặt được tấm nào nên chưa xuất được file.', 5000); busy = true; $('out-btn').disabled = true; say('Đang tạo file...', 0);
-  try { await new Promise(r => setTimeout(r, 30)); const {R} = shown, xl = kind === 'xlsx' || kind === 'goc';
+  try { await new Promise(r => setTimeout(r, 30)); const {R} = shown, xl = ['xlsx', 'goc', 'skp', 'skill'].includes(kind);
     if (!xl && !v3 && !v3bad) { say('Đang dựng hình 3D cho bản vẽ...', 0); show3(R); for (let i = 0; i < 300 && !v3 && !v3bad; i++) await new Promise(r => setTimeout(r, 50)); }
-    let f; if (xl) f = await makeXLSX(R, info(), N(), kind === 'goc'); else { if (v3) up3(R); f = await makePDF(R, info(), colOf(R), S.yaw, v3, kind === 'note'); }
-    const ok = await saveFile(f.name, f.blob); say(ok === true ? `Đã lưu ${esc(f.name)} vào máy.` : ok, ok === true ? 2000 : 6000); if (ok === true && named()) { keepLocal(); addVer({pdf: 'Xuất bản vẽ', xlsx: 'Xuất báo giá', goc: 'Xuất Excel nội bộ', note: 'Xuất PDF gộp'}[kind]); }
+    let f; if (kind === 'skp' || kind === 'skill') f = await makeSkp(R, kind); else if (xl) f = await makeXLSX(R, info(), N(), kind === 'goc'); else { if (v3) up3(R); f = await makePDF(R, info(), colOf(R), S.yaw, v3, kind === 'note'); }
+    const ok = await saveFile(f.name, f.blob); say(ok === true ? `Đã lưu ${esc(f.name)} vào máy.` : ok, ok === true ? 2000 : 6000); if (ok === true && named() && kind !== 'skill') { keepLocal(); addVer({pdf: 'Xuất bản vẽ', xlsx: 'Xuất báo giá', goc: 'Xuất Excel nội bộ', note: 'Xuất PDF gộp', skp: 'Xuất file SketchUp'}[kind]); }
   } catch (e) { console.error(e); say('Chưa tạo được file. Tải lại trang rồi bấm lại.', 6000); }
   busy = false; $('out-btn').disabled = false; if (v3 && S.tab === 'thiet-ke') v3info();
 }
 
 // ---------- Vẽ lại và sự kiện ----------
+// Đã chỉnh mặt bằng hoặc đo dây trên mô hình thì tab Dự toán lấy đúng tổng tiền của thiết kế, không tính theo mức tạm nữa.
+const quickOf = (E, R) => R.n && (S.O || S.V.use) ? {...E, ...cash(R.e, R, R.total), cost: R.total, drawn: true} : E;
 let shown; const keepS = () => keepIt(KEY, S);
 function render(keep) {
-  sync(); const E = estimate(est(), S.n), R = real(E); shown = {E, R};
+  sync(); adopt(); const E = estimate(est(), S.n), R = real(E); const Q = quickOf(E, R); shown = {E, R, Q}; keepSel();
   for (const s of document.querySelectorAll('main>section')) s.hidden = s.id !== 's-' + S.tab;
   for (const b of document.querySelectorAll('[data-tab]')) { b.setAttribute('aria-selected', b.dataset.tab === S.tab); b.tabIndex = b.dataset.tab === S.tab ? 0 : -1; }
-  segs(); head(); if (S.tab === 'cong-trinh') tabJobs(); if (S.tab === 'du-toan') tab1(E); if (S.tab === 'hieu-qua') tab2(E, R); if (S.tab === 'thiet-ke' && !keep) tab3(E, R);
-  const X = S.tab === 'thiet-ke' && R.n || S.tab === 'hieu-qua' && S.src === 'real' && R.n ? R : E; $('job-new').hidden = S.tab === 'cong-trinh'; $('mini').hidden = !E.panels || S.tab === 'cong-trinh'; $('mini-n').innerHTML = `<b>${VN(X.kwp, 2)} kWp</b><b class="mt">${money(X.cost)}</b><span>${X.n} tấm, hoàn vốn ${yr(X.payback)} năm</span>`; keepS(); auto();
+  segs(); head(); if (S.tab === 'cong-trinh') tabJobs(); if (S.tab === 'du-toan') tab1(Q); if (S.tab === 'hieu-qua') tab2(E, R); if (S.tab === 'thiet-ke' && !keep) tab3(E, R);
+  const X = S.tab === 'thiet-ke' && R.n || S.tab === 'hieu-qua' && S.src === 'real' && R.n ? R : S.tab === 'du-toan' ? Q : E; $('job-new').hidden = S.tab === 'cong-trinh'; $('mini').hidden = !E.panels || S.tab === 'cong-trinh'; $('mini-n').innerHTML = `<b>${VN(X.kwp, 2)} kWp</b><b class="mt">${money(X.cost)}</b><span>${X.n} tấm, hoàn vốn ${yr(X.payback)} năm</span>`; keepS(); auto();
 }
 const go = t => { S.tab = t; full(false); render(); scrollTo(0, 0); try { history.replaceState(null, '', '#' + t); } catch {} };
-const setStrs = L => { if (L?.length) S.D.strs = L; else delete S.D.strs; fitKw(); render(); };
 document.addEventListener('click', e => {
   if (!e.target.closest('.pop')) { menu(false); $('j-menu').hidden = true; } if (!$('v3-tags').hidden && !e.target.closest('.v3-tags,.v3-kit')) layers(false);
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset, seg = b.parentElement.dataset.seg, sure = t => { if (b.dataset.sure) return true; b.dataset.sure = 1; b.textContent = t; return false; };
@@ -421,23 +544,21 @@ document.addEventListener('click', e => {
   if (d.jform) return giveForm(false, jobGet(d.jform));
   if (d.jback) { jobKeep({id: d.jback, gone: 0, at: Date.now()}); say('Đã khôi phục.'); return tabJobs(); } if (d.jkill) { if (!sure('Bấm lần nữa để xóa hẳn')) return; jobsPut(jobsRaw().filter(j => j.id !== d.jkill)); anhDel(d.jkill); return tabJobs(); }
   if (d.look) { S.look = d.look; render(); return $('r3').scrollIntoView({block: 'start', behavior: 'smooth'}); }
-  if (d.bm) return bd.mode(d.bm); if (d.bz) return d.bz === 'fit' ? bd.fit() : bd.zoom(+d.bz); if (d.bd) { if (d.bd === 'img') return $('img-in').click(); if (d.bd === 'set') return setScale(); mAsk = 0; return bd.clear(); }
+  if (d.bm) return bd.mode(d.bm); if (d.bz) return d.bz === 'home' ? bd.home() : bd.zoom(+d.bz); if (d.bd) { if (d.bd === 'bare') { bare = S.job ?? ''; return render(); } if (d.bd === 'img') return $('img-in').click(); if (d.bd === 'set') return setScale(); mAsk = 0; return bd.clear(); }
   if (d.obadd) { const R = shown.R, w = Math.min(1.4, R.len / 3), h = Math.min(1.4, R.s / 3); S.D.obs = [...(S.D.obs ?? []), {f: 0, u: +((R.len - w) / 2).toFixed(2), v: +(R.s - h - .3).toFixed(2), w: +w.toFixed(2), d: +h.toFixed(2), h: 1.6, n: 'Bồn nước'}]; obsNew = true; return render(); }
   if (d.obdel) { S.D.obs = S.D.obs.filter((_, i) => i !== +d.obdel); if (!S.D.obs.length) delete S.D.obs; mSel = null; obsNew = true; return render(); } if (d.nbdel) { S.M.nb = S.M.nb.filter((_, i) => i !== +d.nbdel); mSel = null; return render(); }
   if (d.step) { S.step = d.step; render(); $('s-thiet-ke').querySelector('[data-seg=step] [aria-pressed=true]').focus({preventScroll: true}); return scrollTo(0, 0); }
-  if (seg) { const v = seg === 'years' || seg === 'growth' ? +d.v : d.v; if (seg === 'growth') { P.N.growth = v; keepP(); } else S[seg] = v; if (seg === 'type') S.n = null; if (seg === 'look') { full(false); layers(false); } fitKw(); return render(); }
-  if (d.way) { const [, , , c, w] = ways3.find(x => x[0] === d.way); S.cover = c; if (S.batt) S.keep = S.batt; S.batt = w; if (!w) { delete S.D.bessm; delete S.D.nb; } S.n = null; delete S.D.strs; fitKw(); render(); return document.querySelector(`[data-way="${d.way}"]`)?.focus(); }
-  if (d.fix) { if (d.fix === 'n') { S.n = +d.to; delete S.D.strs; } if (d.fix === 'edge') S.D.edge = .3; if (d.fix === 'dir') S.D.dir = d.to; fitKw(); return render(); }
-  if (d.n) { delete S.D.strs; S.n = +d.n ? Math.max(2, shown.E.panels + +d.n) : null; fitKw(); render(); return document.querySelector(`[data-n="${d.n}"]`)?.focus(); }
-  if (d.cover) { S.cover = +d.cover; S.n = null; delete S.D.strs; fitKw(); return render(); }
+  if (seg) { const v = seg === 'years' || seg === 'growth' ? +d.v : d.v; if (seg === 'growth') { P.N.growth = v; keepP(); } else S[seg] = v; if (seg === 'type') { S.n = null; toAuto(); } if (seg === 'look') { full(false); layers(false); } fitKw(); return render(); }
+  if (d.way) { const [, , , c, w] = ways3.find(x => x[0] === d.way); S.cover = c; if (S.batt) S.keep = S.batt; S.batt = w; if (!w) { delete S.D.bessm; delete S.D.nb; } S.n = null; toAuto(); fitKw(); render(); return document.querySelector(`[data-way="${d.way}"]`)?.focus(); }
+  if (d.fix) { if (d.fix === 'n') { S.n = +d.to; toAuto(); } if (d.fix === 'edge') S.D.edge = .3; if (d.fix === 'dir') S.D.dir = d.to; fitKw(); return render(); }
+  if (d.n) { if (S.O && +d.n) { edit((C, W) => { return resizePV(C, W, Math.max(1, W.pvs.length + +d.n)); }); return document.querySelector(`[data-n="${d.n}"]`)?.focus(); } toAuto(); S.n = +d.n ? Math.max(2, shown.E.panels + +d.n) : null; fitKw(); render(); return document.querySelector(`[data-n="${d.n}"]`)?.focus(); }
+  if (d.cover) { S.cover = +d.cover; S.n = null; toAuto(); fitKw(); return render(); }
   if (d.batt) { if (S.batt) S.keep = S.batt; S.batt = +d.batt; delete S.D.bessm; delete S.D.nb; fitKw(); return render(); }
-  if (d.strs) { if (d.strs === 'reset') { S.V.panels = {}; dirty = ''; return render(); } const L = S.D.strs ?? [], R = shown.R;
-    if (d.strs === 'add' && moved(R)) R.layout.forEach((l, f) => l.forEach((q, i) => { S.V.panels[pvKey(q, f, i)] = [q.u, q.v]; }));      // đã kéo tay thì thêm chuỗi mới không xô các chuỗi cũ
-    return setStrs(d.strs === 'auto' ? null : d.strs === 'own' ? L.length ? L : fromAuto(shown.R) : [...L, newStr(1, Math.min(shown.R.perStr || 8, L[L.length - 1]?.c ?? 8), L[L.length - 1]?.f ?? 0)]); }
-  if (d.strdel) return setStrs(S.D.strs.filter((_, i) => i !== +d.strdel));
-  if (d.grp) { v3?.group(d.grp === '1'); return kit(); }
+  if (d.ed) return editKey(d.ed, d); if (d.pick) return pickObj(d.pick); if (d.lv) { if (d.lv === 'multi') multi = !multi; else { LV = d.lv; if (SEL?.pvs) SEL = {pvs: new Set([...SEL.pvs].flatMap(levelIds))}; } kit(); return showSel(); }
   if (b.id === 'v3-lay') return layers($('v3-tags').hidden);
-  if (d.scene) return v3?.go(d.scene); if (d.own) return v3?.restore(S.scenes[+d.own]); if (d.del) { S.scenes.splice(+d.del, 1); v3bar(); return render(true); } if (d.v3) return tool3(d.v3);
+  if (d.mk) return mapKey(d.mk);
+  if (d.hid != null) return v3.hides(d.hid === 'nen' ? [...v3.state.hide, 'nen'] : d.hid === '3d' ? TAGS.map(t => t[0]).filter(t => t !== 'nen') : []);
+  if (d.scene || d.own) { const go = () => d.scene ? v3?.go(d.scene) : v3?.restore(S.scenes[+d.own]), was = S.look; if (d.scene === 'map') { S.look = 'bd'; return render(); } S.look = '3d'; if (was !== '3d') { render(); requestAnimationFrame(go); } else go(); return; } if (d.del) { S.scenes.splice(+d.del, 1); v3bar(); return render(true); } if (d.v3) return tool3(d.v3);
   if (d.pg) { S.page += +d.pg; render(); return document.querySelector(`[data-pg="${d.pg}"]:not(:disabled)`)?.focus(); }
   if (d.out) return out(d.out); if (b.id === 'out-btn') return menu($('out-list').hidden);
   if (b.id === 'job-save') return saveJob(); if (b.id === 'job-new') return newForm();
@@ -469,21 +590,28 @@ let linkT; document.addEventListener('input', e => {
   else if (d.adv) { if (none) delete P.N[d.adv]; else P.N[d.adv] = num(t.value); keepP(); return render(); }
   else if (t.id === 'n-sell') { P.N.sell = t.checked ? 1 : 0; keepP(); render(); return norm(); }
   else if (t.id === 'inv-fam') { nFam = t.value; return norm(); }
-  else if (d.str) { const q = S.D.strs[+d.str]; q[d.sk] = +t.value; fitKw(); render(); return $(t.id)?.focus(); }
+  else if (d.eq) return editInput(t, d);
+  else if (d.late) return;                                        // ô chỉ nhận khi gõ xong, xem sự kiện change
   else if (d.d) { const k = d.d, sel = t.tagName === 'SELECT', v = sel ? t.value : num(t.value);
-    if (S.V.use && ['dPV', 'dGrid', 'dBack', 'dCT'].includes(k)) { const R = shown.R; Object.assign(S.D, {dPV: R.dPV, dGrid: R.dGrid, dBack: R.dBack, dCT: R.dCT}); S.V.use = false; }
+    if (S.V.use && CABS.includes(k)) { const R = shown.R; Object.assign(S.D, {dPV: R.dPV, dGrid: R.dGrid, dBack: R.dBack, dCT: R.dCT}); S.V.use = false; }
     if (k === 'bessm') { delete S.D.nb; if (v === '0') { if (S.batt) S.keep = S.batt; S.batt = 0; delete S.D.bessm; } else { S.batt = S.batt || S.keep || battAdvice(est(), shown.E.kwp).size || 5.22; if (BESS[v]) { S.D.bessm = v; S.D.nb = Math.max(1, Math.round(S.batt / BESS[v].kwh)); S.batt = +(S.D.nb * BESS[v].kwh).toFixed(3); } else delete S.D.bessm; } fitKw(); }
-    else if (SHARED[k]) { if (k === 'n') { S.n = none ? null : Math.min(Math.max(1, Math.round(v)), 20000); delete S.D.strs; } else if (k === 'batt') { if (v > 0) S.keep = v; S.batt = none ? 0 : v; } else if (!none) S[SHARED[k]] = k === 'phase' ? String(v) : v; fitKw(); }
+    else if (SHARED[k]) { if (k === 'n') { if (S.O) return; S.n = none ? null : Math.min(Math.max(1, Math.round(v)), 20000); } else if (k === 'batt') { if (v > 0) S.keep = v; S.batt = none ? 0 : v; } else if (!none) S[SHARED[k]] = k === 'phase' ? String(v) : v; fitKw(); }
     else if (none || v === '') delete S.D[k]; else S.D[k] = v;
+    if (k === 'floorH' && !none && !CABS.some(c => S.D[c] != null)) useModel();   // chưa khai dây tay thì dây đo theo chiều cao vừa nhập
     if (k === 'nb') { S.D.nb = Math.max(1, Math.min(40, Math.round(S.D.nb ?? 1))); if (BESS[S.D.bessm]) S.batt = +(S.D.nb * BESS[S.D.bessm].kwh).toFixed(3); } if (k === 'units') S.D.units = Math.max(1, Math.round(S.D.units ?? 1)); if (k === 'invf') { delete S.D.kw; delete S.D.units; } if (k === 'leg') S.D.leg = +v; }
   else if (d.tag) return v3?.tag(d.tag, t.checked); else if (t.id === 'v3-xray') return v3?.xray(t.checked);
   else if (t.id === 'v3-l1' || t.id === 'v3-l2') return v3?.labels(t.id === 'v3-l1' ? t.checked ? 1 : 0 : t.checked ? 2 : 1);
-  else if (t.id === 'v3-use') { v3?.mark(); S.V.use = t.checked; }
+  else if (t.id === 'v3-rail') { const x = num(t.value); mark(); if (x > .3 && x < 2.4) S.V.rail = x; else delete S.V.rail; }
+  else if (d.mtag) { const l = new Set(S.hide.map ?? []); t.checked ? l.delete(d.mtag) : l.add(d.mtag); if (l.size) S.hide.map = [...l]; else delete S.hide.map; }
+  else if (t.id === 'v3-use') { mark(); S.V.use = t.checked; }
   else if (d.price) { S.prices[d.price] = num(t.value); if (none) delete S.prices[d.price]; render(true); for (const q of shown.R.quote) $('s-' + q.id).textContent = VN(q.sum); $('s-total').textContent = VN(shown.R.total); return; }
   else return;
   render();
 });
-document.addEventListener('change', e => { const t = e.target; if (t.matches('[data-net],[data-hs],[data-adv]')) setTimeout(() => $('norm').open && norm()); });
+// Đang gõ dở mà bấm nút khác: áp ô vừa gõ trước rồi mới tới nút đó, để không mất lần bấm.
+let ptr = false; for (const [k, v] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) addEventListener(k, () => { ptr = v; }, true);
+const settled = fn => { if (!ptr) return fn(); let done = false; const go = () => { if (done) return; done = true; removeEventListener('click', go, true); fn(); }; addEventListener('click', go, true); addEventListener('pointerup', () => setTimeout(go, 60), {once: true, capture: true}); };
+document.addEventListener('change', e => { const t = e.target; if (t.dataset.late) return settled(() => editInput(t, t.dataset)); if (t.id === 'd-n' && S.O && num(t.value)) return edit((C, W) => { return resizePV(C, W, Math.min(Math.max(1, Math.round(num(t.value))), 20000)); }); if (t.matches('[data-net],[data-hs],[data-adv]')) setTimeout(() => $('norm').open && norm()); });
 $('file-in').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (/\.xlsx$/i.test(f.name)) return loadForm(f); let j = null, m = ''; try { j = JSON.parse(await f.text()); } catch {}
   if (j?.loai === 'domi-gia' && j.G && j.H) { NET = {date: j.date, H0: j.H0, H: j.H, G: j.G}; keepIt(NKEY, NET); P = {N: {...P.N, ...j.N}, G: {}, H: {}}; keepP(); nMsg = `Đã nạp bảng giá, ${Object.keys(j.G).length} dòng.`; render(); }
   else if (j?.loai === 'domi-cong-trinh' && Array.isArray(j.jobs)) { let k = 0; for (const x of j.jobs) if (x?.id && x.s && x.sum) { const o = jobsAll().find(y => y.id === x.id); if (!o || o.at < x.at) { jobKeep(x); k++; } } m = `Đã nạp ${k} công trình.`; render(); }
@@ -491,9 +619,9 @@ $('file-in').addEventListener('change', async e => { const f = e.target.files[0]
   if ($('norm').open) norm(); else if (m) say(m, 3000); });
 $('img-in').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) setImage(f); });
 document.addEventListener('paste', e => { if (S.tab !== 'thiet-ke' || S.look !== 'bd') return; const f = [...e.clipboardData?.files ?? []].find(f => f.type.startsWith('image/')); if (f) { e.preventDefault(); setImage(f); } });
-document.addEventListener('keydown', e => { if (e.key === 'Enter') { if (e.target.id === 'm-real') { e.preventDefault(); setScale(); } if (e.target.id?.startsWith('j-log-')) { e.preventDefault(); e.target.nextElementSibling.click(); } } if (e.key === 'Escape' && bd?.state.mode) bd.clear(); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter') { if (e.target.id === 'm-real') { e.preventDefault(); setScale(); } if (e.target.id?.startsWith('j-log-')) { e.preventDefault(); e.target.nextElementSibling.click(); } } editKeys(e); });
 document.addEventListener('toggle', e => { if (e.target.id === 'el-tab') elOpen = e.target.open; }, true);
-document.addEventListener('focusout', e => { if (e.target.matches('.inp input,[data-price]') && !e.target.closest('dialog') && !('job' in e.target.dataset)) setTimeout(() => { if (!document.activeElement?.matches('.inp input,[data-price]')) render(); else if (S.tab === 'du-toan') tab1(shown.E); }); });
+document.addEventListener('focusout', e => { if (e.target.matches('.inp input,[data-price]') && !e.target.closest('dialog') && !('job' in e.target.dataset)) setTimeout(() => { if (!document.activeElement?.matches('.inp input,[data-price]')) render(); else if (S.tab === 'du-toan') tab1(shown.Q); }); });
 document.addEventListener('submit', e => { if (!e.target.closest('dialog')) e.preventDefault(); });
 const tip = $('tip'), showTip = e => { const s = e.target.getAttribute?.('data-tip'); tip.hidden = !s; if (!s) return; tip.textContent = s; tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = Math.max(8, e.clientY - tip.offsetHeight - 12) + 'px'; };
 document.addEventListener('pointermove', showTip); document.addEventListener('pointerdown', showTip); addEventListener('scroll', () => tip.hidden = true, {passive: true});
@@ -504,7 +632,7 @@ $('prov').innerHTML = Object.keys(PVOUT).sort((a, b) => a.localeCompare(b, 'vi')
 $('roofT').innerHTML = Object.entries(ROOFS).map(([k, r]) => `<option value="${k}">${r.name}</option>`).join('');
 const start = saved => {
   let s = saved?.tab ? saved : load(KEY, null);
-  if (s && PVOUT[s.prov] && ROOFS[s.roofT]) S = {...structuredClone(BASE), ...s, V: s.V ?? {}, D: s.D ?? {}, scenes: s.scenes ?? []};
+  if (s && PVOUT[s.prov] && ROOFS[s.roofT]) S = {...structuredClone(BASE), ...s, V: s.V ?? {}, D: s.D ?? {}, O: s.O ?? null, scenes: s.scenes ?? [], hide: s.hide ?? {}};
   if (!PANELS[S.D.panel]) delete S.D.panel; if (!STEPS.some(x => x[0] === S.step)) S.step = 'mai';
   blankKey = keyOf(BASE); const h = location.hash.slice(1); if ($('s-' + h)) S.tab = h;
   sync(); fitKw(); if (blankKey === keyOf({...structuredClone(BASE)}) && !S.job) { const k = S; S = structuredClone(BASE); sync(); blankKey = jobKey(); S = k; } { const j = S.job && jobGet(S.job); if (j?.s) jobKeyAt = keyOf({...S, ...j.s}); } getImage();

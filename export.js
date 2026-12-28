@@ -109,11 +109,19 @@ async function makeXLSX(R, info, N, inside) {
   set(M, `A${r}`, 0, {h: 'center', e: 1}); for (const c of 'BCDE') set(M, c + r, null, {e: 1}); set(M, `F${r}`, f(`-${HQ}C16`, -R.total), {h: 'right', e: 1, n: dong}); set(M, `G${r}`, f(`F${r}`, -R.total), {h: 'right', e: 1, n: dong}); r++;
   R.rows.forEach(q => { const p = `A${r}-1`, d = `(1-$D$5)^(${p})`, m = {h: 'right', e: 1, n: dong}; set(M, `A${r}`, q.y, {h: 'center', e: 1}); set(M, `B${r}`, f(`${HQ}$C$10*365*${d}`, q.gen), m); set(M, `C${r}`, f(`${HQ}$C$15*${d}*(1+$D$6)^(${p})`, q.save), m); set(M, `D${r}`, f(`$D$3*${d}`, q.income), m); set(M, `E${r}`, f(`${HQ}$C$16*$D$4${batt ? `+IF(A${r}=$D$7,$D$8,0)` : ''}`, q.up + q.swap), m); set(M, `F${r}`, f(`C${r}+D${r}-E${r}`, q.net), m); set(M, `G${r}`, f(`G${r - 1}+F${r}`, q.after), m); r++; });
   const e = r - 1, DT = c => `'Dòng tiền'!${c}${z}:${c}${e}`, mt = `MATCH(TRUE,INDEX(${DT('G')}>=0,0),0)`; C.getCell('C17').value = f(`IFERROR(INDEX(${DT('A')},${mt})-1-INDEX(${DT('G')},${mt}-1)/INDEX(${DT('F')},${mt}),"trên ${L} năm")`, R.payback ?? `trên ${L} năm`);
-  if (inside) elecSheet(sheetOf('Tính điện', [34, 44, 20, 24, 14, 38]), set, line, f, R, {grey, pale, yel, navy, red});
+  if (inside) elecSheet(sheetOf('Tính điện', [34, 44, 20, 24, 14, 38]), set, line, f, R, {grey, pale, yel, navy, red}); if (inside && R.W) objSheet(sheetOf('Đối tượng', [11, 34, 27, 40, 13, 24, 12, 8, 24], true), set, line, objectsOf(R, R.W, info), grey);
   wb.views = [{activeTab: 1}]; return {name: fileName(inside ? 'NOI-BO-co-he-so' : 'Chao-gia', R, 'xlsx'), blob: new Blob([await wb.xlsx.writeBuffer()], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})};
 }
 
 // Trang Tính điện của bản nội bộ: khối trên có công thức sống để thử cỡ dây và CB, khối dưới là bảng kiểm tra cùng số với bản vẽ.
+// Danh mục đối tượng của thiết kế và nguồn của từng dòng khối lượng.
+function objSheet(w, set, line, O, grey) {
+  let r = 1; const head = L => { L.forEach((t, i) => set(w, w.getCell(r, i + 1).address, t, {b: 1, fill: grey, h: 'center', e: 1})); r++; }, row = L => { L.forEach((v, i) => set(w, w.getCell(r, i + 1).address, v, {e: 1, ...(typeof v === 'number' ? {h: 'right', n: '#,##0.##'} : {})})); r++; }, zn = Object.fromEntries(O.list.filter(o => o.k === 'zone').map(o => [o.id, o.name]));
+  line(w, r++, 'I', 'DANH MỤC ĐỐI TƯỢNG', {b: 1, z: 13, H: 24}); head(['ID', 'Đối tượng', 'Mã vật tư', 'Vị trí, quy cách', 'Zone', 'Thuộc về', 'Khối lượng', 'Đơn vị', 'Cách bóc']);
+  for (const o of O.list) row([o.id.toUpperCase(), o.name, o.code || '', o.at || '', zn[o.zone] ?? '', o.k === 'pv' ? o.rel.str ? [o.rel.str, o.rel.inv?.toUpperCase()].filter(Boolean).join(', ') : 'Tấm lẻ' : o.k === 'str' ? o.rel.inv?.toUpperCase() ?? 'Chưa có inverter' : o.k === 'inv' ? o.rel.str.join(', ') : '', o.qty, o.unit, o.how]);
+  r++; line(w, r++, 'I', 'KHỐI LƯỢNG LẤY TỪ ĐÂU', {b: 1, z: 13, H: 24}); head(['Dòng', 'Hạng mục', 'Mã vật tư', 'Ghi chú', 'Số đối tượng', 'Từ đối tượng', 'Khối lượng', 'Đơn vị', 'Nguồn']);
+  for (const b of O.boq) row([b.id, b.name, b.code, b.note ?? '', b.of.length, b.of.length > 6 ? `${b.of[0].toUpperCase()} đến ${b.of.at(-1).toUpperCase()}` : b.of.join(', ').toUpperCase(), b.qty, b.unit, SRC[b.src]]);
+}
 function elecSheet(w, set, line, f, R, c) {
   const run = [['Tuyến GRID', R.grid], ...(R.back ? [['Tuyến Backup', R.back]] : [])], num = '#,##0.##', rows = [
     ['Công suất AC, kW', 'Nhập', r => R.ac, 1], ['Số pha', 'Nhập 1 hoặc 3', r => R.phase, 1], ['Dòng nối tắt của máy hybrid, A', 'Nhập, theo sách của hãng, 0 nếu không có', r => r.byp || 0, 1],

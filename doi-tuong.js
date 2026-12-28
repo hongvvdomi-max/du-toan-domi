@@ -1,0 +1,176 @@
+// Quản lý đối tượng: tấm pin, chuỗi (String), Zone và quan hệ với inverter. Chỉ có số, không vẽ, nên kiểm được bằng node.
+// Khi hệ thống tự bố trí thì không lưu gì. Khi người dùng sửa, danh sách đối tượng được giữ trong S.O và là nguồn duy nhất
+// cho bản đồ, mặt bằng, 3D, bản vẽ và khối lượng.
+//   S.O = {v, seq, zones: [{id, name, max}], strs: [{id, z}], pv: [[số, mặt mái, u, v, xoay, chuỗi, zone]], eq: {thiết bị: zone}, sig}
+//   W   = cùng nội dung nhưng tấm pin là đối tượng {id, f, u, v, r, s, z}. s là null khi tấm chưa vào chuỗi (tấm lẻ).
+'use strict';
+const OV = 1, noOf = id => +String(id ?? '').replace(/\D/g, '') || 0, r3 = x => +x.toFixed(3);
+const pack = (W, sig) => ({v: OV, seq: W.seq, zones: W.zones, strs: W.strs, eq: W.eq ?? {}, sig, pv: W.pvs.map(p => [noOf(p.id), p.f, r3(p.u), r3(p.v), p.r ? 1 : 0, noOf(p.s), noOf(p.z)])});
+const unpack = O => ({hand: 1, seq: {...O.seq}, zones: O.zones.map(z => ({...z})), strs: O.strs.map(s => ({...s})), eq: {...O.eq}, sig: O.sig, pvs: O.pv.map(([n, f, u, v, r, s, z]) => ({id: PVid(n), f, u, v, r, s: s ? STid(s) : null, z: ZNid(z || 1)}))});
+// Điều kiện của mái và tấm pin mà mọi phép sửa đều phải theo.
+function ctxOf(R) { return {len: R.len, s: R.s, edge: R.edge, obs: R.obs, faces: R.faces, f: R.f, roofT: R.roofT, per: R.perStr, w: R.panel.w}; }
+const sigOf = C => [r3(C.len), r3(C.s), C.edge, C.faces, r3(C.f.w), r3(C.f.h), C.f.rg, JSON.stringify((C.obs ?? []).map(o => [o.f || 0, o.u, o.v, o.w, o.d]))].join('|');
+const sizeOf = (C, p) => p.r ? {w: C.f.h, h: C.f.w} : {w: C.f.w, h: C.f.h}, boxOf = (C, p) => ({u: p.u, v: p.v, ...sizeOf(C, p)});
+// Đọc danh sách đối tượng từ một phương án hệ thống đã tự bố trí.
+function freeze(R) {
+  const strs = [], seen = new Map(), pvs = []; let n = 0;
+  R.layout.forEach((l, f) => { for (const i of zigzag(l)) { const q = l[i], id = q.sid ?? (q.s >= 0 ? STid(q.s + 1) : null); if (id && !seen.has(id)) { seen.set(id, 1); strs.push({id, z: q.z ?? 'Z01'}); } pvs.push({id: q.id ?? PVid(n + 1), f, u: q.u, v: q.v, r: q.r ? 1 : 0, s: id, z: q.z ?? 'Z01'}); n++; } });
+  return {seq: {pv: Math.max(0, ...pvs.map(p => noOf(p.id))), str: Math.max(0, ...strs.map(s => noOf(s.id))), zone: 1}, zones: [{id: 'Z01', name: 'Zone 01'}], strs, eq: {}, pvs};
+}
+// Mặt bằng cho phần tính và phần vẽ: từng mặt mái một danh sách tấm, q.s là thứ tự chuỗi, -1 là tấm lẻ.
+function layoutOf(C, W) {
+  const live = W.strs.filter(s => W.pvs.some(p => p.s === s.id)), at = new Map(live.map((s, i) => [s.id, i])), layout = Array.from({length: C.faces}, () => []);
+  for (const p of W.pvs) layout[Math.min(p.f, C.faces - 1)].push({u: p.u, v: p.v, ...sizeOf(C, p), r: p.r, s: p.s ? at.get(p.s) ?? -1 : -1, id: p.id, sid: p.s, z: p.z}); return {layout, n: W.pvs.length, m: live.length};
+}
+// Tấm nào nằm ngoài mái, đè vật cản hoặc đè nhau.
+function badPv(C, W) {
+  const bad = new Set(), e = 2e-3, step = Math.max(C.f.w, C.f.h) + .01, grid = new Map(), B = W.pvs.map(p => ({p, ...boxOf(C, p)}));
+  for (const q of B) { if (q.p.f >= C.faces || q.u < C.edge - e || q.v < C.edge - e || q.u + q.w > C.len - C.edge + e || q.v + q.h > C.s - C.edge + e || overObs(q, C.obs, q.p.f, .05)) bad.add(q.p.id); const k = [q.p.f, Math.floor(q.u / step), Math.floor(q.v / step)]; q.k = k; const s = k.join(); (grid.get(s) ?? grid.set(s, []).get(s)).push(q); }
+  for (const q of B) for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) for (const t of grid.get([q.k[0], q.k[1] + a, q.k[2] + b].join()) ?? []) if (t !== q && noOf(t.p.id) < noOf(q.p.id) && q.u < t.u + t.w - e && t.u < q.u + q.w - e && q.v < t.v + t.h - e && t.v < q.v + q.h - e) bad.add(q.p.id);
+  return bad;
+}
+const othersOn = (C, W, f, skip) => W.pvs.filter(p => p.f === f && !skip.has(p.id)).map(p => boxOf(C, p));
+const fits = (C, list, busy) => { const e = 1.5e-3; return list.every(q => q.u >= C.edge - e && q.v >= C.edge - e && q.u + q.w <= C.len - C.edge + e && q.v + q.h <= C.s - C.edge + e && !overObs(q, C.obs, q.f, .05) && !busy[q.f].some(t => q.u < t.u + t.w - e && t.u < q.u + q.w - e && q.v < t.v + t.h - e && t.v < q.v + q.h - e)); };
+// Chỗ trống gần nhất cho một cụm tấm đi cùng nhau. Ưu tiên chỗ thẳng hàng với tấm đã có, rồi mới dò từng 10 cm.
+function nudge(C, W, list, skip, far = Infinity) {
+  if (!list.length) return null; const busy = Array.from({length: C.faces}, (_, f) => othersOn(C, W, f, skip)), f = list[0].f, u0 = Math.min(...list.map(q => q.u)), v0 = Math.min(...list.map(q => q.v)), w = Math.max(...list.map(q => q.u + q.w)) - u0, h = Math.max(...list.map(q => q.v + q.h)) - v0;
+  if (w > C.len - 2 * C.edge + 2e-3 || h > C.s - 2 * C.edge + 2e-3) return null; const near = (l, x) => [...new Set(l.map(q => +q.toFixed(3)))].sort((a, b) => Math.abs(a - x) - Math.abs(b - x)).slice(0, 60), us = [u0, C.edge, C.len - C.edge - w], vs = [v0, C.edge, C.s - C.edge - h];
+  for (const t of busy[f]) { us.push(t.u, t.u + t.w - w, t.u + t.w + GAP, t.u - w - GAP); vs.push(t.v, t.v + t.h - h, t.v + t.h + C.f.rg, t.v - h - C.f.rg); }
+  const tryAll = (U, V) => { const L = []; for (const u of U) for (const v of V) { const d = Math.hypot(u - u0, v - v0); if (d <= far) L.push([d, u - u0, v - v0]); } L.sort((a, b) => a[0] - b[0]); for (const [, a, b] of L) if (fits(C, list.map(q => ({...q, u: q.u + a, v: q.v + b})), busy)) return [a, b]; return null; };
+  const seq = (a, b, k) => Array.from({length: Math.max(1, Math.floor((b - a) / k) + 1)}, (_, i) => a + i * k), k = Math.max(.1, Math.sqrt(C.len * C.s * list.length / 1500) / 10); return tryAll(near(us, u0), near(vs, v0)) ?? tryAll(seq(C.edge, C.len - C.edge - w, k), seq(C.edge, C.s - C.edge - h, k));
+}
+const listOf = (C, W, ids) => { const S = new Set(ids); return W.pvs.filter(p => S.has(p.id)).map(p => ({p, f: p.f, ...boxOf(C, p)})); };
+const tidy = W => { const S = new Set(W.pvs.map(p => p.s)); W.strs = W.strs.filter(s => S.has(s.id)); return W; };      // chuỗi hết tấm thì bỏ
+const nextId = (W, k) => ({pv: PVid, str: STid, zone: ZNid})[k](W.seq[k] = (W.seq[k] || 0) + 1), limOf = (C, W, z) => Math.max(1, Math.min(C.per, W.zones.find(q => q.id === z)?.max || C.per));
+
+// ---------- PV Auto ----------
+// Tự xếp n tấm cho một Zone. Tấm của Zone khác và vật cản đều được né. Chỉ trả về phương án để xem trước, chưa sửa gì.
+// want: số tấm, Infinity là tối đa. face: 'all' hoặc số mặt mái.
+function planPV(C, W, zid, want, face = 'all') {
+  const skip = new Set(W.pvs.filter(p => p.z === zid).map(p => p.id)), F = [...Array(C.faces).keys()].filter(f => face === 'all' || f === +face), walk = C.len > 41 || C.s > 41, busy = F.map(f => othersOn(C, W, f, skip)), cells = F.map((f, i) => freeCells(C.len, C.s, C.f, C.edge, C.obs, f, busy[i], walk)), caps = cells.map(c => c?.length ?? C.f.max), cap = caps.reduce((a, b) => a + b, 0), n = Math.min(Math.max(0, Math.round(want === Infinity ? cap : want)), cap);
+  const used = F.length > 1 && (n >= 8 || n > caps[0]) ? 2 : 1, on = share(caps, n, used), N = limOf(C, W, zid), out = []; let from = 0;
+  F.forEach((f, i) => { if (!on[i]) return; const l = (cells[i] && (busy[i].length || walk) ? pickCells(cells[i], on[i], C.len, C.f) : placeFace(C.len, C.s, C.f, on[i], C.edge, C.obs, f)).map(({u, v, w, h}) => ({f, u, v, w, h})), m = splitStr(l.length, N).m; tagStrs(l, m, from); from += m; for (const j of zigzag(l)) out.push(l[j]); });
+  return {zid, cells: out, n: out.length, m: from, cap, kwp: out.length * C.w / 1000, short: want !== Infinity && out.length < want};
+}
+// Đưa phương án vào danh sách. Tấm và chuỗi cũ của Zone được dùng lại tên theo thứ tự, thiếu mới đặt tên mới.
+function applyPV(C, W, P) {
+  const old = W.pvs.filter(p => p.z === P.zid).map(p => p.id), os = W.strs.filter(s => s.z === P.zid).map(s => s.id), ids = Array.from({length: P.m}, (_, i) => os[i] ?? nextId(W, 'str')), at = W.strs.findIndex(s => s.z === P.zid), rest = W.strs.filter(s => s.z !== P.zid), k = at < 0 ? rest.length : W.strs.slice(0, at).filter(s => s.z !== P.zid).length;
+  W.strs = [...rest.slice(0, k), ...ids.map(id => ({id, z: P.zid})), ...rest.slice(k)]; W.pvs = [...W.pvs.filter(p => p.z !== P.zid), ...P.cells.map((q, i) => ({id: old[i] ?? nextId(W, 'pv'), f: q.f, u: q.u, v: q.v, r: 0, s: ids[q.s], z: P.zid}))]; return tidy(W);
+}
+// Đổi số tấm mà vẫn giữ những gì đã chỉnh: thêm thì tìm chỗ trống gần nhất, bớt thì bỏ tấm lẻ trước rồi tới cuối chuỗi sau cùng.
+function resizePV(C, W, n) {
+  const have = W.pvs.length; if (n < have) { const L = [...W.pvs.filter(p => !p.s), ...W.strs.slice().reverse().flatMap(s => W.pvs.filter(p => p.s === s.id).reverse())].slice(0, have - n), D = new Set(L.map(p => p.id)); W.pvs = W.pvs.filter(p => !D.has(p.id)); tidy(W); return; }
+  const z = W.zones[W.zones.length - 1].id, add = []; for (let f = 0; f < C.faces; f++) { const oth = othersOn(C, W, f, new Set()), c = oth.length ? [oth.reduce((t, q) => t + q.u + q.w / 2, 0) / oth.length, oth.reduce((t, q) => t + q.v + q.h / 2, 0) / oth.length] : [C.len / 2, C.s / 2], cells = freeCells(C.len, C.s, C.f, C.edge, C.obs, f, oth) ?? (oth.length ? [] : placeFace(C.len, C.s, C.f, Math.min(n - have, C.f.max), C.edge, C.obs, f)); for (const q of cells) add.push([Math.hypot(q.u + q.w / 2 - c[0], q.v + q.h / 2 - c[1]) + (oth.length ? 0 : 1e3), {f, u: q.u, v: q.v}]); }
+  if (add.length < n - have) return addAuto(C, W, z, n - have) ? undefined : tight(C, W) ? resizePV(C, W, n) : noRoom(add.length); const ids = []; for (const [, q] of add.sort((a, b) => a[0] - b[0]).slice(0, n - have)) { const id = nextId(W, 'pv'); W.pvs.push({id, ...q, r: 0, s: null, z}); ids.push(id); } joinLoose(C, W, z); tidy(W);
+}
+// Mái, loại tấm hoặc hướng đặt đã đổi thì xếp lại cho khớp: còn vừa thì giữ nguyên, vướng ít thì dời tấm vướng, vướng nhiều thì xếp tự động lại từng Zone.
+function settle(C, W) {
+  const sig = sigOf(C); if (!W.sig || W.sig === sig) return W; const old = W.sig.split('|'), w0 = +old[4], h0 = +old[5], g0 = +old[6]; W = structuredClone(W); W.sig = sig; const turned = (w0 > h0) !== (C.f.w > C.f.h);
+  if (Math.abs(w0 - C.f.w) + Math.abs(h0 - C.f.h) + Math.abs(g0 - C.f.rg) > 1e-3) for (let f = 0; f < 2; f++) { const L = W.pvs.filter(p => p.f === f); if (!L.length) continue; const c = p => p.r ? [p.u + h0 / 2, p.v + w0 / 2] : [p.u + w0 / 2, p.v + h0 / 2], X = L.map(c), a = X.reduce((t, x) => t + x[0], 0) / X.length, b = X.reduce((t, x) => t + x[1], 0) / X.length, ku = (C.f.w + GAP) / (w0 + GAP), kv = (C.f.h + C.f.rg) / (h0 + g0); L.forEach((p, i) => { const q = sizeOf(C, p); p.u = a + (X[i][0] - a) * ku - q.w / 2; p.v = b + (X[i][1] - b) * kv - q.h / 2; }); }
+  const bad = badPv(C, W); if (!bad.size) return W;
+  if (turned || bad.size > W.pvs.length * .3) { const V = {...W, pvs: []}; for (const z of W.zones) { const mine = W.pvs.filter(p => p.z === z.id), P = planPV(C, {...V, zones: W.zones}, z.id, mine.length); if (P.n < mine.length) return fixBad(C, W, bad); const T = {...W, seq: W.seq, pvs: mine, strs: W.strs.filter(s => s.z === z.id)}; applyPV(C, T, P); V.pvs = [...V.pvs, ...T.pvs]; V.strs = [...V.strs.filter(s => s.z !== z.id), ...T.strs]; } W.pvs = V.pvs; W.strs = V.strs; return tidy(W); }
+  return fixBad(C, W, bad);
+}
+function fixBad(C, W, bad = badPv(C, W)) {
+  for (const id of bad) { const p = W.pvs.find(q => q.id === id), sk = new Set(bad), f0 = Math.min(p.f, C.faces - 1); for (const f of [f0, ...[...Array(C.faces).keys()].filter(x => x !== f0)]) { const q = {f, ...boxOf(C, p)}, d = nudge(C, W, [q], sk); if (d) { p.f = f; p.u += d[0]; p.v += d[1]; bad.delete(id); break; } } }
+  return W;
+}
+
+// ---------- Sửa đối tượng ----------
+// Mỗi phép sửa trực tiếp trên W. Trả về chuỗi chữ là lý do không làm được, trả về gì khác là đã xong.
+function turnPv(C, W, ids) {                 // xoay cả cụm 90 độ quanh tâm cụm
+  const L = listOf(C, W, ids), S = new Set(ids); if (new Set(L.map(q => q.f)).size > 1) return 'Chỉ xoay được các tấm trên cùng một mặt mái.'; const a = (Math.min(...L.map(q => q.u)) + Math.max(...L.map(q => q.u + q.w))) / 2, b = (Math.min(...L.map(q => q.v)) + Math.max(...L.map(q => q.v + q.h))) / 2;
+  const T = L.map(q => { const x = q.u + q.w / 2 - a, y = q.v + q.h / 2 - b; return {p: q.p, f: q.f, w: q.h, h: q.w, u: a - y - q.h / 2, v: b + x - q.w / 2}; }), d = nudge(C, W, T, S); if (!d) return 'Xoay ra thì không còn đủ chỗ trên mặt mái này.'; for (const q of T) Object.assign(q.p, {u: q.u + d[0], v: q.v + d[1], r: q.p.r ? 0 : 1});
+}
+function facePv(C, W, ids, f) { const L = listOf(C, W, ids).map(q => ({...q, f})), d = nudge(C, W, L, new Set(ids)); if (!d) return 'Mặt mái bên kia không đủ chỗ.'; const cut = new Set(W.pvs.filter(p => !ids.includes(p.id)).map(p => p.s)); for (const q of L) { Object.assign(q.p, {f, u: q.u + d[0], v: q.v + d[1]}); } regroup(C, W, ids, cut); }
+// Phần tách ra khỏi chuỗi cũ: quá nửa giới hạn thì lập chuỗi mới, ít hơn thì thành tấm lẻ.
+function regroup(C, W, ids, cut) { const by = {}; for (const p of W.pvs) if (ids.includes(p.id) && p.s && cut.has(p.s)) (by[p.s] ??= []).push(p); for (const k in by) { const g = by[k], s = g.length * 2 > limOf(C, W, g[0].z) ? nextId(W, 'str') : null; if (s) W.strs.push({id: s, z: g[0].z}); for (const p of g) p.s = s; } }
+const noRoom = n => `${n ? `Mái chỉ còn chỗ trống cho ${n} tấm.` : 'Mái không còn chỗ trống.'} Dùng Bố trí tự động ở bước Mái để xếp lại cho gọn.`;
+// Mặt bằng còn nguyên do hệ thống xếp thì được xếp lại cả Zone để thêm k tấm. Đã chỉnh tay thì không tự dời tấm của người dùng.
+function addAuto(C, W, z, k) { if (W.hand) return null; const old = new Set(W.pvs.map(p => p.id)), P = planPV(C, W, z, W.pvs.filter(p => p.z === z).length + k); if (P.short) return null; applyPV(C, W, P); return W.pvs.filter(p => !old.has(p.id)).map(p => p.id); }
+// Hết chỗ vì cụm tấm đang nằm giữa mái: dồn nguyên cụm về góc diềm, vị trí các tấm với nhau giữ nguyên, rồi thử lại.
+function tight(C, W) {
+  if (W.tight) return false; W.tight = 1; let go = false; for (let f = 0; f < C.faces; f++) { const L = W.pvs.filter(p => p.f === f); if (!L.length) continue; const a = Math.min(...L.map(p => p.u)) - C.edge, b = Math.min(...L.map(p => p.v)) - C.edge; if (a + b < .05) continue; for (const p of L) { p.u -= a; p.v -= b; } if (badPv(C, W).size) for (const p of L) { p.u += a; p.v += b; } else go = true; } return go;
+}
+function copyPv(C, W, ids) {
+  const L = listOf(C, W, ids), f = L[0]?.f; if (!L.length) return ''; if (L.some(q => q.f !== f)) return 'Chỉ sao chép được các tấm trên cùng một mặt mái.'; const w = Math.max(...L.map(q => q.u + q.w)) - Math.min(...L.map(q => q.u)), T = L.map(q => ({...q, u: q.u + w + GAP})); let d = nudge(C, W, T, new Set()), g = f;
+  if (!d && C.faces > 1) { g = 1 - f; d = nudge(C, W, T.map(q => ({...q, f: g})), new Set()); }   // Không còn chỗ cho cả cụm nguyên hình thì xếp rải vào các ô trống gần nhất.
+  let P = d ? T.map(q => ({f: g, u: q.u + d[0], v: q.v + d[1], r: q.p.r})) : null; if (!d) { const free = []; for (let k = 0; k < C.faces; k++) for (const q of freeCells(C.len, C.s, C.f, C.edge, C.obs, k, othersOn(C, W, k, new Set())) ?? placeFace(C.len, C.s, C.f, Math.min(L.length, C.f.max), C.edge, C.obs, k)) free.push([Math.hypot(q.u - T[0].u, q.v - T[0].v) + (k === f ? 0 : 1e3), {f: k, u: q.u, v: q.v, r: 0}]); if (free.length < T.length) return addAuto(C, W, L[0].p.z, T.length) ?? (tight(C, W) ? copyPv(C, W, ids) : noRoom(free.length)); P = free.sort((a, b) => a[0] - b[0]).slice(0, T.length).map(x => x[1]); }
+  const one = new Set(P.map(q => q.f)).size === 1; const by = {}, out = []; for (const p of W.pvs) if (p.s) by[p.s] = (by[p.s] ?? 0) + 1; const part = {}, to = {}; for (const q of L) if (q.p.s) part[q.p.s] = (part[q.p.s] ?? 0) + 1;
+  for (const s in part) if (one && part[s] * 2 > by[s]) { to[s] = nextId(W, 'str'); W.strs.push({id: to[s], z: W.strs.find(x => x.id === s).z}); }
+  for (const [i, q] of T.entries()) { const id = nextId(W, 'pv'); W.pvs.push({id, ...P[i], s: q.p.s ? to[q.p.s] ?? null : null, z: q.p.z}); out.push(id); } return out;
+}
+function delPv(C, W, ids) { const S = new Set(ids); W.pvs = W.pvs.filter(p => !S.has(p.id)); tidy(W); }
+// Đưa tấm vào chuỗi: sid là tên chuỗi, 'new' là chuỗi mới, null là tách ra thành tấm lẻ.
+function setStr(C, W, ids, sid) {
+  const S = new Set(ids), L = W.pvs.filter(p => S.has(p.id)); if (!L.length) return ''; if (!sid) { for (const p of L) p.s = null; tidy(W); return; }
+  const t = sid === 'new' ? null : W.strs.find(s => s.id === sid), have = t ? W.pvs.filter(p => p.s === sid && !S.has(p.id)) : [], z = t?.z ?? L[0].z, N = limOf(C, W, z), all = [...have, ...L]; if (L.some(p => p.z !== z)) return t ? 'Tấm và chuỗi phải cùng Zone. Chuyển Zone trước.' : 'Các tấm đang ở nhiều Zone. Chọn tấm trong cùng một Zone.'; if (new Set(all.map(p => p.f)).size > 1) return 'Hai mặt mái hướng nắng khác nhau, không nối chung một chuỗi.'; if (all.length > N) return `Mỗi chuỗi tối đa ${N} tấm, chọn vậy là ${all.length} tấm.`;
+  const id = t?.id ?? nextId(W, 'str'); if (!t) W.strs.push({id, z}); for (const p of L) p.s = id; tidy(W);
+}
+// Ghép tấm lẻ: chuỗi liền kề còn thiếu thì điền vào trước, còn lại chia thành chuỗi mới.
+function joinLoose(C, W, zid) {
+  const N = limOf(C, W, zid), cnt = {}; for (const p of W.pvs) if (p.s) cnt[p.s] = (cnt[p.s] ?? 0) + 1; const touch = (a, b) => a.u < b.u + b.w + .03 && b.u < a.u + a.w + .03 && a.v < b.v + b.h + Math.max(.03, C.f.rg + .01) && b.v < a.v + a.h + Math.max(.03, C.f.rg + .01);
+  for (let go = true; go;) { go = false; for (const p of W.pvs) { if (p.s || p.z !== zid) continue; const b = boxOf(C, p), near = {}; for (const q of W.pvs) if (q.s && q.z === zid && q.f === p.f && cnt[q.s] < N && touch(b, boxOf(C, q))) near[q.s] = (near[q.s] ?? 0) + 1; const s = Object.keys(near).sort((x, y) => near[y] - near[x] || cnt[x] - cnt[y])[0]; if (s) { p.s = s; cnt[s]++; go = true; } } }
+  for (let f = 0; f < C.faces; f++) { const L = W.pvs.filter(p => !p.s && p.z === zid && p.f === f), l = L.map(p => boxOf(C, p)); if (!L.length) continue; const m = splitStr(L.length, N).m; tagStrs(l, m, 0); const id = Array.from({length: m}, () => { const s = nextId(W, 'str'); W.strs.push({id: s, z: zid}); return s; }); L.forEach((p, i) => { p.s = id[l[i].s]; }); }
+}
+// Chia lại chuỗi của một Zone: chỉ đổi tấm nào thuộc chuỗi nào, không dời tấm.
+function splitZone(C, W, zid) { const old = W.strs.filter(s => s.z === zid).map(s => s.id), N = limOf(C, W, zid), keep = W.strs.filter(s => s.z !== zid), add = []; for (let f = 0; f < C.faces; f++) { const L = W.pvs.filter(p => p.z === zid && p.f === f), l = L.map(p => boxOf(C, p)); if (!L.length) continue; const m = splitStr(L.length, N).m; tagStrs(l, m, 0); const id = Array.from({length: m}, () => { const s = old.shift() ?? nextId(W, 'str'); add.push({id: s, z: zid}); return s; }); L.forEach((p, i) => { p.s = id[l[i].s]; }); } W.strs = [...keep, ...add].sort((a, b) => noOf(a.id) - noOf(b.id)); }
+// Đổi một chuỗi thành khối r hàng × c cột, giữ góc trên bên trái.
+function shapeStr(C, W, sid, r, c) {
+  const s = W.strs.find(q => q.id === sid), old = W.pvs.filter(p => p.s === sid); if (!s || !old.length) return ''; if (r * c > limOf(C, W, s.z)) return `Mỗi chuỗi tối đa ${limOf(C, W, s.z)} tấm.`; const {r: q, f} = old[0], d = sizeOf(C, old[0]), u0 = Math.min(...old.map(p => p.u)), v1 = Math.max(...old.map(p => p.v + sizeOf(C, p).h)), L = blockOf(C, f, u0, v1, d, r, c), m = nudge(C, W, L, new Set(old.map(p => p.id))); if (!m) return packStr(C, W, sid, r, c) ? undefined : `Mặt mái này không còn chỗ cho khối ${r} hàng × ${c} cột.`;
+  const at = W.pvs.indexOf(old[0]), O = new Set(old), add = L.map((k, i) => ({id: old[i]?.id ?? nextId(W, 'pv'), f, u: k.u + m[0], v: k.v + m[1], r: q, s: sid, z: s.z})); W.pvs = [...W.pvs.slice(0, at), ...add, ...W.pvs.slice(at).filter(p => !O.has(p))];
+}
+// Xếp lại mọi chuỗi trên mái thành các khối gọn, dùng khi khối mới không chen vừa. Chỉ làm khi mọi chuỗi đều là khối chữ nhật.
+function packStr(C, W, sid, r, c) {
+  const I = strInfo(C, W); if (W.pvs.some(p => !p.s || p.r) || I.some(s => s.id !== sid && !s.rect)) return false; const o = placeStrs(C.len, C.s, C.f, I.map(s => ({id: s.id, r: s.id === sid ? r : s.r, c: s.id === sid ? c : s.c, f: s.f})), C.edge, C.faces); if (o.miss.length) return false; const out = [];
+  I.forEach((s, i) => { let n = 0; o.layout.forEach((l, f) => { for (const q of l) if (q.s === i) { if (overObs(q, C.obs, f, .05)) out.bad = 1; out.push({id: s.ids[n++] ?? nextId(W, 'pv'), f, u: q.u, v: q.v, r: 0, s: s.id, z: s.z}); } }); }); if (out.bad) return false; W.pvs = out; return true;
+}
+const blockOf = (C, f, u0, v1, d, r, c) => Array.from({length: r * c}, (_, i) => ({f, ...d, u: u0 + i % c * (d.w + GAP), v: v1 - (Math.floor(i / c) + 1) * d.h - Math.floor(i / c) * C.f.rg}));
+function addStr(C, W, zid) {
+  const last = W.strs.filter(s => s.z === zid).pop(), n = Math.min(limOf(C, W, zid), last ? W.pvs.filter(p => p.s === last.id).length : 8), f0 = last ? W.pvs.find(p => p.s === last.id).f : 0, d = {w: C.f.w, h: C.f.h}; let best = null;
+  for (let k = n; k >= Math.min(2, n) && !best; k--) for (const f of [...new Set([f0, ...Array(C.faces).keys()])].filter(f => f < C.faces)) { for (const r of [1, 2, 3, 4].filter(r => k % r === 0)) { const L = blockOf(C, f, C.edge, C.s - C.edge, d, r, k / r), on = W.pvs.filter(p => p.f === f), T = on.length ? L.map(q => ({...q, u: q.u - C.edge + Math.min(...on.map(p => p.u)), v: q.v - (C.s - C.edge) + Math.min(...on.map(p => p.v)) - C.f.rg})) : L, m = nudge(C, W, T, new Set()); if (m) { best = T.map(q => ({...q, u: q.u + m[0], v: q.v + m[1]})); break; } } if (best) break; }
+  if (!best) return addAuto(C, W, zid, n) ?? (tight(C, W) ? addStr(C, W, zid) : noRoom(0)); const s = nextId(W, 'str'), out = []; W.strs.push({id: s, z: zid}); for (const q of best) { const id = nextId(W, 'pv'); W.pvs.push({id, f: q.f, u: q.u, v: q.v, r: 0, s, z: zid}); out.push(id); } return out;
+}
+// ---------- Zone ----------
+function newZone(C, W, ids = []) { const id = nextId(W, 'zone'); W.zones.push({id, name: 'Zone ' + String(noOf(id)).padStart(2, '0')}); if (ids.length) toZone(C, W, ids, id); return id; }
+// Chuỗi được chọn trọn thì đi cả chuỗi. Chọn một phần thì phần đó tách ra.
+function toZone(C, W, ids, zid) { const S = new Set(ids), L = W.pvs.filter(p => S.has(p.id)), part = new Set(W.pvs.filter(p => !S.has(p.id) && p.s).map(p => p.s)); for (const s of W.strs) if (!part.has(s.id) && L.some(p => p.s === s.id)) s.z = zid; for (const p of L) p.z = zid; regroup(C, W, ids, part); tidy(W); }
+function delZone(W, zid) { if (W.zones.length < 2) return 'Phải còn ít nhất một Zone.'; const to = W.zones.find(z => z.id !== zid).id; W.zones = W.zones.filter(z => z.id !== zid); for (const l of [W.pvs, W.strs]) for (const q of l) if (q.z === zid) q.z = to; for (const k in W.eq) if (W.eq[k] === zid) W.eq[k] = to; }
+
+// ---------- Quan hệ chuỗi, inverter ----------
+// Thiết bị thuộc Zone nào: theo người dùng chọn. Chưa chọn thì inverter tự chia cho các Zone theo số tấm.
+function zoneOfDev(W, D) {
+  const out = {}, inv = D.filter(d => d.kind === 'inv'), Z = W.zones.map(z => ({id: z.id, n: W.pvs.filter(p => p.z === z.id).length, k: 0})).filter((z, i) => z.n || !i); for (const d of D) out[d.id] = W.zones.some(z => z.id === W.eq?.[d.id]) ? W.eq[d.id] : null;
+  for (const d of inv) { if (out[d.id]) { const z = Z.find(q => q.id === out[d.id]); if (z) z.k++; } } for (const d of inv) if (!out[d.id]) { const z = Z.slice().sort((a, b) => a.k / Math.max(a.n, .1) - b.k / Math.max(b.n, .1) || b.n - a.n)[0]; z.k++; out[d.id] = z.id; }
+  for (const d of D) out[d.id] ??= d.kind === 'bess' && out['inv' + noOf(d.id)] || W.zones[0].id; return out;
+}
+// Chia đều chuỗi cho inverter trong cùng Zone, chuỗi gần nhau về chung máy. Chỉ là quan hệ quản lý, chưa phải sơ đồ cắm MPPT.
+function linkInv(W, D) {
+  const at = zoneOfDev(W, D), out = {}; for (const z of W.zones) { const I = D.filter(d => d.kind === 'inv' && at[d.id] === z.id).map(d => d.id), S = W.strs.filter(s => s.z === z.id).map(s => { const l = W.pvs.filter(p => p.s === s.id); return {id: s.id, f: l[0]?.f ?? 0, u: l.reduce((t, p) => t + p.u, 0) / (l.length || 1)}; }).sort((a, b) => a.f - b.f || a.u - b.u || noOf(a.id) - noOf(b.id)); S.forEach((s, i) => { out[s.id] = I.length ? I[Math.min(I.length - 1, Math.floor(i * I.length / S.length))] : null; }); }
+  return {str: out, dev: at};
+}
+function strInfo(C, W, link) { return W.strs.map(s => { const l = W.pvs.filter(p => p.s === s.id), a = new Set(l.map(p => Math.round(p.v * 20))).size, b = new Set(l.map(p => Math.round(p.u * 20))).size; return {...s, n: l.length, f: l[0]?.f ?? 0, ids: l.map(p => p.id), rect: a * b === l.length && new Set(l.map(p => p.r)).size === 1, r: a, c: b, inv: link?.str[s.id] ?? null}; }); }
+
+// ---------- Danh mục đối tượng và nguồn của khối lượng ----------
+const PVCODE = {ja: 'JA', longi: 'Longi', jinko: 'Jinko', aiko: 'Aiko', canadian: 'Cana', tcl: 'TCL'}, PVKNOWN = {Longi: [620, 625, 635], JA: [620, 625, 630, 635], Jinko: [620, 625, 630, 635], Cana: [620, 625, 630], Aiko: [620, 635, 645], TCL: [620, 625, 630]};
+const pvCode = p => { const k = Object.keys(PVCODE).find(k => p.brand.toLowerCase().includes(k)), c = k && `PV-${PVCODE[k]}-${p.w}`; return c && PVKNOWN[PVCODE[k]].includes(p.w) ? c : ''; };
+const ITEMCODE = {rail: 'RL-AL-4200', mid: 'CL-PV-MID-30', end: 'CL-PV-END-30', dcp: 'Cable-DC-Red', dcn: 'Cable-DC-Black', mc4: 'DC-MC4-PAIR', ct: 'CB-SIG-CT-7C25', l20: 'PE-RAIL-END', leaf: 'PE-LUG-FRAME30', clip: 'CB-CLIP-UV', pvc: 'CON-PVC-D25'};
+// Bốn nguồn: VE đếm hoặc đo trên mô hình, SUY tính từ đối tượng đã vẽ, UOC theo mức tạm, TAY do người dùng nhập, GOI trọn gói.
+const SRC = {VE: 'Đo, đếm trên mô hình', SUY: 'Tính theo đối tượng', UOC: 'Ước tính', TAY: 'Nhập tay', GOI: 'Trọn gói'};
+const TRACE = {pv: ['VE', 'pv'], inv: ['VE', 'inv'], bess: ['VE', 'bess'], steel: ['SUY', 'pv'], rail: ['VE', 'rail'], foot_ton: ['SUY', 'rail'], foot_bt: ['SUY', 'rail'], patU: ['SUY', 'rail'], hook: ['SUY', 'pv'], mid: ['SUY', 'rail'], end: ['SUY', 'rail'], hdpe: ['LEN', 'grid'], hdpeb: ['LEN', 'back'], tray50: ['SUY', 'inv'], lid: ['SUY', 'inv'], flex25: ['SUY', 'inv'], con25: ['SUY', 'inv'], flex40: ['SUY', 'inv'], con38: ['SUY', 'inv'], pvc: ['LEN', 'dc'], pvcj: ['LEN', 'dc'], dcp: ['LEN', 'dc'], dcn: ['LEN', 'dc'], mc4: ['SUY', 'str'], batw: ['SUY', 'bess'], grid: ['LEN', 'grid'], gpe: ['LEN', 'grid'], back: ['LEN', 'back'], bpe: ['LEN', 'back'], acm: ['SUY', 'inv'], acmpe: ['SUY', 'inv'], ct: ['LEN', 'ct'], db: ['VE', 'db'], prio: ['VE', 'prio'], cv6: ['LEN', 'pe'], l20: ['SUY', 'rail'], leaf: ['SUY', 'pv'], clip: ['SUY', 'pv'], work: ['SUY', 'pv']};
+const LENKEY = {grid: 'dGrid', back: 'dBack', dc: 'dPV', ct: 'dCT', pe: ''};
+// S: {V, D, M} của công trình. Trả về mọi đối tượng, mỗi đối tượng thuộc đúng một Zone, và từng dòng khối lượng kèm nguồn.
+function objectsOf(R, W, {V = {}, D = {}} = {}) {
+  const G = geom(R), dev = devices(R, V, G), T = routes(R, G, dev, V.way), L = linkInv(W, dev), C = ctxOf(R), out = [], add = o => { out.push({attrs: {}, rel: {}, ...o}); return o; }, m2 = x => +x.toFixed(2), z0 = W.zones[0].id, code = pvCode(R.panel), byZone = z => W.pvs.filter(p => p.z === z);
+  for (const z of W.zones) add({id: z.id, k: 'zone', name: z.name, zone: z.id, qty: m2(byZone(z.id).length * R.panel.w / 1000), unit: 'kWp', attrs: {max: z.max ?? null}, how: 'Cộng từ tấm pin trong Zone'});
+  for (const s of strInfo(C, W, L)) add({id: s.id, k: 'str', name: 'Chuỗi ' + s.id, zone: s.z, qty: s.n, unit: 'tấm', at: C.faces === 2 ? s.f ? 'Mái sau' : 'Mái trước' : 'Mái', attrs: {voc: m2(s.n * R.panel.voc * 1.06)}, rel: {inv: s.inv, pv: s.ids}, how: 'Đếm tấm trong chuỗi'});
+  for (const p of W.pvs) add({id: p.id, k: 'pv', name: R.panel.name, code, zone: p.z, qty: 1, unit: 'tấm', at: `${C.faces === 2 ? p.f ? 'Mái sau, ' : 'Mái trước, ' : ''}cách trái ${VNn2(p.u)} m, cách diềm ${VNn2(p.v)} m`, attrs: {w: R.panel.a, l: R.panel.b, wp: R.panel.w, f: p.f, u: r3(p.u), v: r3(p.v), r: p.r}, rel: {str: p.s, inv: p.s ? L.str[p.s] : null}, how: 'Đếm', boq: ['pv']});
+  const rl = railsOf(R); for (let i = 0; i < rl.length; i += 2) { const q = rl[i], n = Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]), on = R.layout[q.f].find(p => q.h ? p.v < q.a[1] && p.v + p.h > q.a[1] && p.u < q.b[0] && p.u + p.w > q.a[0] : p.u < q.a[0] && p.u + p.w > q.a[0] && p.v < q.b[1] && p.v + p.h > q.a[1]); add({id: idN('RAIL', i / 2 + 1, 2), k: 'rail', name: 'Cặp rail nhôm', code: ITEMCODE.rail, zone: on?.z ?? z0, qty: m2(2 * n), unit: 'm', at: `${C.faces === 2 ? q.f ? 'Mái sau, ' : 'Mái trước, ' : ''}2 thanh, mỗi thanh ${VNn2(n)} m`, attrs: {i}, how: 'Đo chiều dài', boq: ['rail']}); }
+  for (const d of dev) add({id: d.id, k: d.kind === 'cab' ? d.id : d.kind, name: d.name, code: d.known ? d.code : '', zone: L.dev[d.id], qty: 1, unit: d.kind === 'cab' ? 'tủ' : 'bộ', at: `${WALLS[d.w]}, đáy cao ${VNn2(d.z)} m`, attrs: {w3: d.w3, wall: d.w, u: r3(d.u), z: r3(d.z)}, rel: d.kind === 'inv' ? {str: Object.keys(L.str).filter(s => L.str[s] === d.id)} : {}, how: 'Đếm', boq: d.kind === 'inv' ? ['inv'] : d.kind === 'bess' ? ['bess'] : d.id === 'meter' || d.id === 'main' ? [] : [d.id]});
+  for (const t of T) if (!t.inner && t.id !== 'svc') { const len = t.id === 'pe' ? t.runs.filter(r => r.bond).reduce((a, r) => a + pathLen(r.p), 0) : t.len; add({id: t.id, k: 'route', name: t.name, code: t.code, zone: L.dev.db, qty: m2(len * (t.wires || 1)), unit: 'm', at: t.wires ? `${t.wires} dây, trung bình ${VNn2(t.len)} m` : t.spec, rel: {from: 'db', to: {grid: 'main', back: 'prio', ct: 'main', dc: 'PV', pe: 'rail'}[t.id]}, how: 'Đo theo tuyến', boq: Object.keys(TRACE).filter(k => TRACE[k][0] === 'LEN' && TRACE[k][1] === t.id)}); }
+  (R.obs ?? []).forEach((o, i) => add({id: o.id ?? 'VC' + (i + 1), k: 'ob', i, name: o.n, zone: z0, qty: m2(o.w * o.d), unit: 'm²', at: `${VNn2(o.w)} × ${VNn2(o.d)} m, cao ${VNn2(o.h)} m`, attrs: {...o}, how: 'Không vào khối lượng'}));
+  const boq = R.items.map(i => { const [s, k] = TRACE[i.id] ?? [i.unit === 'gói' || i.unit === 'hệ' ? 'GOI' : 'UOC'], src = s === 'LEN' ? V.use ? 'VE' : D[LENKEY[k]] != null ? 'TAY' : 'UOC' : s, of = k ? out.filter(o => k === 'inv' ? o.k === 'inv' : o.k === k || o.id === k) : []; return {id: i.id, g: i.g, name: i.name, unit: i.unit, qty: i.qty, code: i.id === 'pv' ? code : i.id === 'dcp' || i.id === 'dcn' ? `${ITEMCODE[i.id]}${R.dcw.s}mm2` : ITEMCODE[i.id] ?? (['grid', 'back', 'inv', 'bess', 'db', 'prio'].includes(i.id) ? of[0]?.code ?? '' : ''), note: i.note, src, of: of.map(o => o.id)}; });
+  return {list: out, boq, link: L, D: dev, T};
+}
+const VNn2 = x => (+x).toLocaleString('vi-VN', {maximumFractionDigits: 2});
+if (typeof module !== 'undefined') module.exports = {pack, unpack, ctxOf, sigOf, freeze, layoutOf, badPv, nudge, planPV, applyPV, resizePV, settle, fixBad, turnPv, facePv, copyPv, delPv, setStr, joinLoose, splitZone, shapeStr, addStr, newZone, toZone, delZone, zoneOfDev, linkInv, strInfo, objectsOf, boxOf, limOf, SRC};
