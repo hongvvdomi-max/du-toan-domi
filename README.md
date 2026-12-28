@@ -8,7 +8,7 @@ Phần mềm nội bộ tính hệ điện mặt trời mái nhà: dự toán, h
 1. **Dự toán**: nhập khách, tiền điện, số pha, mái. Chọn một trong ba cỡ hệ. Phần mềm gợi ý pin lưu trữ theo điện dùng ngày và đêm.
 2. **Hiệu quả**: dòng tiền 10, 15, 20 năm, so sánh cỡ hệ, so sánh có pin và không pin.
 3. **Thiết kế**: bốn bước Mái, Thiết bị, Đi dây, Báo giá.
-   - Bản đồ: bản web tự nhúng ảnh vệ tinh theo link Google Maps hoặc địa chỉ công trình, nút hình ngôi nhà đưa về giữa. Hoặc dán ảnh chụp vệ tinh, chỉnh tỷ lệ bằng một đoạn đã biết chiều dài, **Vẽ Mái**, vật cản, nhà bên. Tấm pin tự né vật cản.
+   - Bản đồ: bản web tự nhúng ảnh vệ tinh theo link Google Maps hoặc địa chỉ công trình, nút hình ngôi nhà đưa về giữa. Hoặc dán ảnh chụp vệ tinh, chỉnh tỷ lệ bằng một đoạn đã biết chiều dài, **Vẽ Mái** (mái đang có hiện sẵn, kéo mép hoặc góc để đổi kích thước, kéo trong mái để dời, hoặc chấm lại 3 điểm), nhà bên. Vật cản khai ở bước Mái. Tấm pin tự né vật cản.
    - **Nhà kết hợp**: nhà có nhiều loại mái thì khai từng Zone, mỗi Zone là một khối chữ nhật có một mái (tôn, ngói, bằng, khung thép). Zone đứng kề nhau hoặc chồng lên mái bằng của Zone khác, kéo trên bản đồ hoặc 3D để dời, cạnh tự hút vào nhau. Dây của mọi Zone về một khu inverter, phụ kiện tính theo từng loại mái.
    - Đi dây: bảng tính chọn dây và bảo vệ theo bộ IEC 60364, tương ứng TCVN 7447.
    - Hệ thống luôn tự bố trí trước. Kéo hoặc sửa chỗ nào thì mặt bằng được giữ lại, bấm **Về tự bố trí** để bỏ phần chỉnh tay.
@@ -44,7 +44,7 @@ Mọi thay đổi tự lưu vào danh sách trong trình duyệt. Bản nội b�
 | `view3d.js` | Mô hình 3D và kéo thả |
 | `draw.js` | Các trang bản vẽ |
 | `export.js` | Xuất PDF và Excel |
-| `ban-do.js` | Bản đồ, ảnh vệ tinh, vẽ mái và vật cản |
+| `ban-do.js` | Bản đồ, ảnh vệ tinh, vẽ và kéo mái |
 | `cong-trinh.js` | Danh sách công trình, Google Sheet chung |
 | `dau-bai.js` | Phiếu đầu bài Excel, xuất và nạp |
 | `sketchup.js` | Đổi thiết kế thành model SketchUp |
