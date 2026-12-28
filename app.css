@@ -155,3 +155,6 @@ dialog a{color:inherit}
 @media(max-width:600px){.v3-stage .v3-kit:not(.v3-map) button,#m-lv button{padding:0 6px;font-size:13px;white-space:nowrap}}
 #tk,footer{overflow-anchor:none}
 .v3-labels span.on{background:#142741;color:#fff}
+/* Nhà kết hợp */
+[data-seg=ghep]{margin-bottom:4px}#zr-box{margin-bottom:6px}.zc{flex:none;width:14px;height:14px;border-radius:3px;border:1px solid var(--line)}#zr-box .zn>summary b{white-space:nowrap}.zpick{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}#roofT:disabled,#roof:disabled{opacity:.6}
+#zr-box>.hint{margin-top:10px}

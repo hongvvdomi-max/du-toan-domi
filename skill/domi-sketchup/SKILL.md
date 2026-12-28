@@ -34,6 +34,7 @@ Kết quả là `domi-model.rb` và `model.json`. Đưa cả hai cho người d�
 | `batt` | Pin lưu trữ (kWh), 0 là không có |
 | `panel` | Mã tấm pin, mặc định `ja640` |
 | `dir` | `doc` là chiều dài tấm dọc theo dốc mái, `ngang` là nằm ngang |
+| `zs` | Chỉ dùng cho nhà có nhiều loại mái. Danh sách Zone, mỗi Zone là một khối chữ nhật có một mái: `id` (`Z1`, `Z2`), `name`, `roofT`, `len` dài dọc nóc, `w` rộng, `faces`, `floors`, `floorH`, `pitch`. Zone nằm trên mái bằng của Zone khác thì ghi `on` là `id` của Zone đỡ. Có `zs` thì bỏ `roofT`, `faces`, `area`, `len` |
 | `obs` | Vật cản: `f` mặt mái, `u` cách mép trái, `v` cách diềm, `w`, `d`, `h`, `n` tên. Đơn vị mét |
 
 Thiếu loại mái, diện tích, chiều dài mái thì hỏi người dùng một lần. Các số khác dùng mặc định và nói rõ đang dùng mặc định nào.

@@ -8,13 +8,14 @@ Phần mềm nội bộ tính hệ điện mặt trời mái nhà: dự toán, h
 1. **Dự toán**: nhập khách, tiền điện, số pha, mái. Chọn một trong ba cỡ hệ. Phần mềm gợi ý pin lưu trữ theo điện dùng ngày và đêm.
 2. **Hiệu quả**: dòng tiền 10, 15, 20 năm, so sánh cỡ hệ, so sánh có pin và không pin.
 3. **Thiết kế**: bốn bước Mái, Thiết bị, Đi dây, Báo giá.
-   - Bản đồ: bản web tự nhúng ảnh vệ tinh theo link Google Maps hoặc địa chỉ công trình, nút hình ngôi nhà đưa về giữa. Hoặc dán ảnh chụp vệ tinh, chỉnh tỷ lệ bằng một đoạn đã biết chiều dài, chấm mái, vật cản, nhà bên. Tấm pin tự né vật cản.
+   - Bản đồ: bản web tự nhúng ảnh vệ tinh theo link Google Maps hoặc địa chỉ công trình, nút hình ngôi nhà đưa về giữa. Hoặc dán ảnh chụp vệ tinh, chỉnh tỷ lệ bằng một đoạn đã biết chiều dài, **Vẽ Mái**, vật cản, nhà bên. Tấm pin tự né vật cản.
+   - **Nhà kết hợp**: nhà có nhiều loại mái thì khai từng Zone, mỗi Zone là một khối chữ nhật có một mái (tôn, ngói, bằng, khung thép). Zone đứng kề nhau hoặc chồng lên mái bằng của Zone khác, kéo trên bản đồ hoặc 3D để dời, cạnh tự hút vào nhau. Dây của mọi Zone về một khu inverter, phụ kiện tính theo từng loại mái.
    - Đi dây: bảng tính chọn dây và bảo vệ theo bộ IEC 60364, tương ứng TCVN 7447.
    - Hệ thống luôn tự bố trí trước. Kéo hoặc sửa chỗ nào thì mặt bằng được giữ lại, bấm **Về tự bố trí** để bỏ phần chỉnh tay.
-   - Chọn trực tiếp trên bản đồ hoặc 3D theo Tấm, Chuỗi, Zone. Ctrl và bấm để chọn thêm, Shift và kéo để quét chọn. Delete xóa, R xoay 90°, Ctrl + D sao chép, Ctrl + Z hoàn tác, Ctrl + Y làm lại, phím mũi tên dời 10 cm.
+   - Chọn trực tiếp trên bản đồ hoặc 3D theo Tấm, Chuỗi, Nhóm. Ctrl và bấm để chọn thêm, Shift và kéo để quét chọn. Delete xóa, R xoay 90°, Ctrl + D sao chép, Ctrl + Z hoàn tác, Ctrl + Y làm lại, phím mũi tên dời 10 cm.
    - Bấm chọn món nào thì món đó sáng viền cam, kéo để dời: tấm pin, thiết bị, tủ, máng, mọi dây, rail, vật cản, công tơ, trụ điện. Dây DC kéo trên mái thì chỉ đoạn trên mái chạy, kéo trên tường thì chỉ đoạn trên tường chạy. Dây luôn dính hai đầu vào thiết bị, trụ điện đi theo công tơ và luôn đứng ngoài nhà.
    - Nút **Đo**: bấm hai điểm để đo, số đo bằng mm, đổi sang m được. Con trỏ bắt dính vào góc mái, góc tấm pin, góc tủ.
-   - Bố trí tự động theo số tấm, công suất hoặc tối đa mái, xem trước rồi mới áp dụng. Zone chứa chuỗi, tấm lẻ và inverter.
+   - Bố trí tự động theo số tấm, công suất hoặc tối đa mái, xem trước rồi mới áp dụng. Nhóm chứa chuỗi, tấm lẻ và inverter.
    - Tab Đối tượng liệt kê mọi đối tượng có ID và cho biết từng dòng khối lượng lấy từ đâu.
 4. **Xuất file**: bản vẽ PDF, Excel gửi khách, Excel nội bộ có hệ số và danh mục đối tượng, PDF gộp cho Domi Note, model SketchUp (file Ruby), skill dựng model cho AI.
 
@@ -36,9 +37,10 @@ Mọi thay đổi tự lưu vào danh sách trong trình duyệt. Bản nội b�
 |---|---|
 | `index.html`, `app.css`, `app.js` | Giao diện bốn tab, bảng đơn giá, lưu công trình |
 | `calc.js` | Thiết bị, sản lượng, tiền điện, vật tư, chia chuỗi, né vật cản |
+| `nha.js` | Nhà kết hợp: xếp chỗ các Zone, mặt mái, chia tấm, hình khối |
 | `dien.js` | Chọn dây, CB, PE, ống luồn, bảng tính điện |
 | `model.js` | Hình học nhà, khung thép, vị trí thiết bị, đường dây |
-| `doi-tuong.js` | Đối tượng có ID, Zone, chuỗi, bố trí tự động, nguồn khối lượng |
+| `doi-tuong.js` | Đối tượng có ID, nhóm tấm pin, chuỗi, bố trí tự động, nguồn khối lượng |
 | `view3d.js` | Mô hình 3D và kéo thả |
 | `draw.js` | Các trang bản vẽ |
 | `export.js` | Xuất PDF và Excel |
