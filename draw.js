@@ -317,7 +317,7 @@ const PG = {
     return g + T(36, 780, 'Mỗi khe giữa hai tấm có 2 kẹp giữa, mỗi dãy có 4 kẹp cuối. Trên hình khe được vẽ rộng hơn thật cho dễ nhìn. Lực siết theo tài liệu của hãng tấm pin và hãng kẹp.', 12.5, MUTE);
   },
   dd(R, info) {
-    const q = info.pics?.xray, G = geom(R), run = routes(R, G, devices(R, info.V ?? {}, G)).filter(t => !t.inner && !['pe', 'luoi'].includes(t.tag)), y = 330;
+    const q = info.pics?.xray, G = geom(R), run = routes(R, G, devices(R, info.V ?? {}, G), info.V?.way).filter(t => !t.inner && !['pe', 'luoi'].includes(t.tag)), y = 330;
     const L = [['Cáp DC cực dương', LOOK.dc], ['Cáp DC cực âm', LOOK.dcn], ['Cáp AC GRID', LOOK.grid], ...(R.batt ? [['Cáp AC Backup', LOOK.back]] : []), [R.batt ? 'Cáp CT, BMS' : 'Cáp CT', LOOK.ct], ['Dây tiếp địa', LOOK.pe], ['Nguồn điện lực', LOOK.luoi]];
     return (q ? photo(q, 36, 92) : house(R, info.yaw, [50, 110, 710, 660], LOOK.roof[info.col][1])) + L.map(([t, c], i) => LN(800, 120 + i * 27, 840, 120 + i * 27, c, 5) + T(854, 125 + i * 27, t, 14, INK)).join('') + T(800, y, 'Chiều dài đo trên mô hình', 16, `${B7} ${INK}`) + run.map((t, i) => T(800, y + 34 + i * 31, t.wires ? `${t.name}, mỗi dây` : t.name, 13, MUTE) + T(1150, y + 34 + i * 31, `${VN(t.len, 1)} m`, 14, `${B6} ${END} ${INK}`) + LN(800, y + 43 + i * 31, 1150, y + 43 + i * 31, '#d5dce4', 1)).join('') + T(800, 776, 'Tường, cửa và nội thất là minh họa.', 12.5, MUTE);
   },

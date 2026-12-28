@@ -154,3 +154,4 @@ dialog a{color:inherit}
 .selbox .dims{flex:1 0 100%;grid-column:1/-1;width:100%}
 @media(max-width:600px){.v3-stage .v3-kit:not(.v3-map) button,#m-lv button{padding:0 6px;font-size:13px;white-space:nowrap}}
 #tk,footer{overflow-anchor:none}
+.v3-labels span.on{background:#142741;color:#fff}

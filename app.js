@@ -223,7 +223,6 @@ function v3info() {
   selBox();
 }
 const railInput = R => `<label for="v3-rail">Hai rail cách nhau<span class="inp"><input id="v3-rail" inputmode="decimal" value="${VN(railGap(Math.max(R.panel.a, R.panel.b), S.V.rail), 2)}"><i>m</i></span></label>`;
-const wayKeys = id => id === 'dc' ? ['dcu', 'dcz'] : id === 'pe' ? ['pe', 'dcu', 'dcz'] : ['z', 'turn'];
 // Nút của bản đồ, dùng cho cả scene Bản đồ và các góc 3D: dời, xoay, khóa.
 let mapMv = false;
 const lockBtn = () => `<button type="button" data-mk="lock" aria-pressed="${!!S.M?.lock}">${S.M?.lock ? 'Mở khóa' : 'Khóa'}</button>`, turnBtn = `<button type="button" data-mk="-1" aria-label="Xoay bản đồ sang trái 1 độ">↺ 1°</button><button type="button" data-mk="1" aria-label="Xoay bản đồ sang phải 1 độ">↻ 1°</button>`;
@@ -305,9 +304,10 @@ function selBox() {
     const G = geom(R), D = devices(R, V, G), d = D.find(x => x.id === SEL.dev), K = linkInv(W, D), mine = Object.keys(K.str).filter(s => K.str[s] === d.id);
     h = `<h3>${esc(d.name)}</h3>` + dl([d.tag !== 'luoi' && ['Mã Domi', d.known ? d.code : noCode], ['Rộng × cao × sâu', mmx(d.w3) + (d.real ? '' : ', hình minh họa')], d.kind === 'inv' && ['Chuỗi quản lý', mine.length ? mine.map(s => `<button type="button" class="link" data-pick="str:${s}">${s}</button>`).join(', ') : 'Chưa có chuỗi']])
       + `<div class="row2 keep"><label for="sb-w">Tường<select id="sb-w" data-eq="wall">${opts(WALLS.map((t, i) => [i, t]), d.w)}</select></label>${zoneSel('dev', K.dev[d.id])}${inN('sb-du', 'du', 'Tâm cách góc tường', d.u)}${inN('sb-dz', 'dz', 'Đáy cao', d.z)}</div>` + acts([V.pos?.[d.id] && autoB, ['inv', 'bess'].includes(d.kind) && `<button type="button" class="ghost sm" data-step="may">Đổi loại, số lượng</button>`]) + inBoq(d.id) + '<p class="hint">Kéo để dời, dây đi theo.</p>';
-  } else if (SEL?.route) {
+  } else if (SEL?.route === 'tru') h = `<h3>Trụ điện lực</h3><p class="hint">${WAYS.tru}</p>` + acts([(way.px || way.py) && autoB]);
+  else if (SEL?.route) {
     const G = geom(R), t = routes(R, G, devices(R, V, G), way).find(x => x.id === SEL.route);
-    if (t) h = `<h3>${esc(t.name)}</h3>` + dl([['Mã Domi', t.code || noCode], ['Quy cách', esc(t.spec)], [t.wires ? 'Dài trung bình' : 'Dài trên mô hình', VN(t.len, 1) + ' m' + (t.wires ? `, ${t.wires} dây` : '')]]) + (WAYS[t.id] ? `<p class="hint">${WAYS[t.id]}</p>` + acts([t.tray || t.id === 'ct' ? `<button type="button" class="ghost sm" data-v3="turn" aria-pressed="${!!way.turn}">Đi vòng phía bên kia nhà</button>` : '', wayKeys(t.id).some(k => way[k] != null && way[k] !== false) && autoB]) : '') + inBoq(t.id);
+    if (t) h = `<h3>${esc(t.name)}</h3>` + dl([!t.inner && t.id !== 'svc' && ['Mã Domi', t.code || noCode], !t.inner && ['Quy cách', esc(t.spec)], [t.wires ? 'Dài trung bình' : 'Dài trên mô hình', VN(t.len, 1) + ' m' + (t.wires ? `, ${t.wires} dây` : '')]]) + (WAYS[t.id] ? `<p class="hint">${WAYS[t.id]}</p>` + acts([t.tray || t.id === 'ct' ? `<button type="button" class="ghost sm" data-v3="turn" aria-pressed="${!!way.turn}">Đi vòng phía bên kia nhà</button>` : '', wayKeys(t.id).some(k => way[k] != null && way[k] !== false) && autoB]) : '') + inBoq(t.id);
   } else if (SEL?.rail != null) { const rl = railsOf(R), q = rl[SEL.rail], n = q ? Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]) : 0; h = `<h3>Rail nhôm</h3>` + dl([['Thanh này', `${VN(n, 2)} m`], ['Cả hệ', `${rl.length} thanh, ${VN(rl.reduce((t, q) => t + Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]), 0), 1)} m`]]) + `${railInput(R)}<p class="hint">${WAYS.rail} Khoảng cách áp cho mọi tấm, theo vùng kẹp hãng tấm pin cho phép.</p>` + acts([V.rail && autoB]); }
   else if (S.look === 'bd' && mSel) h = mapSel();
   else if (SEL?.ob != null) { const o = R.obs[SEL.ob]; h = `<h3>${esc(o.n)}</h3>` + dl([['Kích thước', `${VN(o.w, 2)} × ${VN(o.d, 2)} m, cao ${VN(o.h, 2)} m`], ['Vị trí', `cách trái ${VN(o.u, 2)} m, cách diềm ${VN(o.v, 2)} m`]]) + acts([`<button type="button" class="ghost sm" data-obdel="${SEL.ob}">Xóa</button>`]) + `<p class="hint">Kéo để dời. Đổi kích thước ở bước Mái.</p>`; }
