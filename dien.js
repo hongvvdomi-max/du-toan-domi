@@ -34,10 +34,10 @@ function conduit(r, wires, pe) {
 }
 // Dây DC của một chuỗi, H1Z2Z2-K. Dòng cho phép hai dây sát nhau trên bề mặt ở 60 °C theo EN 50618: 4 mm² 44 A, 6 mm² 57 A. Dưới tấm pin tính 70 °C.
 const DCW = [[4, 44], [6, 57]];
-function dcCable(p, n, L, strs = 1) {
+function dcCable(p, n, L, strs = 1, min = 0) {
   const isc = p.isc ?? p.w / p.voc * 1.26, imp = p.imp ?? isc * .944, vmp = (p.vmp ?? p.voc * .838) * Math.max(1, n), need = 1.25 * isc, kt = .92, pack = Math.min(3, Math.max(1, strs)), kg = KG[pack];
-  const run = ([s, i0]) => ({s, iz0: i0, iz: i0 * kt * kg, drop: 2 * L * imp * RHO / s / vmp * 100}); let r = run(DCW[0]); if (r.iz < need || r.drop > 1.5) r = run(DCW[1]);
-  return {...r, isc, imp, vmp, need, kt, kg, pack, L, guess: p.isc == null, ok: r.iz >= need && r.drop <= 1.5};
+  const run = ([s, i0]) => ({s, iz0: i0, iz: i0 * kt * kg, drop: 2 * L * imp * RHO / s / vmp * 100}); let r = run(DCW[0]); if (r.iz < need || r.drop > 1.5) r = run(DCW[1]); const auto = r.s; if (min > r.s) r = run(DCW[1]);
+  return {...r, auto, isc, imp, vmp, need, kt, kg, pack, L, guess: p.isc == null, ok: r.iz >= need && r.drop <= 1.5};
 }
 // Dây lực pin áp thấp 48 V, mỗi inverter một cặp. Pin áp cao thì theo bộ cáp của hãng.
 function batCable(kw, bess) {

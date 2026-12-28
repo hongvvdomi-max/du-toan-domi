@@ -46,7 +46,10 @@ function frameOf(R, G) {
   return {bars: out, n: nk, posts: nc, tall, over, span, width: u1 - u0, xs: xs.length, len, total: Object.values(len).reduce((a, b) => a + b, 0), step: tall ? (v1 - vs[0]) / Math.max(2, Math.round((v1 - vs[0]) / .554)) : 0, low: vs.length ? at(us[0], vs[0], hk)[2] - G.H : 0, high: at(us[0], vs[nc - 1], hk)[2] - G.H};
 }
 const STEEL = {keo: ['Kèo', '#b03a2e'], cot: ['Cột', '#b03a2e'], xago: ['Xà gồ', '#14647a'], giang: ['Giằng, thanh đứng, thanh xiên', '#1f4fe0'], chong: ['Thanh chống góc, thanh nối đầu cột', '#59646d']};
-const cabinet = (kw, phase) => phase === 1 ? ['Cabinet-40x60-1F', .4, .6, .2] : kw <= 30 ? ['Cabinet-40x60-3P', .4, .6, .25] : kw <= 120 ? ['Cabinet-60x80-3P', .6, .8, .25] : kw <= 250 ? ['Cabinet-80x100-3P', .8, 1, .3] : kw <= 500 ? ['Cabinet-100x120-3P', 1, 1.2, .4] : ['Cabinet-120x200-3P', 1.2, 2, .6];
+const CABINETS = [['Cabinet-40x60-1F', .4, .6, .2], ['Cabinet-40x60-3P', .4, .6, .25], ['Cabinet-60x80-3P', .6, .8, .25], ['Cabinet-80x100-3P', .8, 1, .3], ['Cabinet-100x120-3P', 1, 1.2, .4], ['Cabinet-120x200-3P', 1.2, 2, .6]];
+const cabinet = (kw, phase) => CABINETS[phase === 1 ? 0 : kw <= 30 ? 1 : kw <= 120 ? 2 : kw <= 250 ? 3 : kw <= 500 ? 4 : 5];
+// Vỏ tủ người dùng chọn được: cỡ tự chọn và mọi cỡ lớn hơn. V.vo giữ mã đã chọn của từng tủ.
+const cabList = (kw, phase) => { const a = cabinet(kw, phase); return CABINETS.filter(c => c === a || c[1] > a[1]).slice(0, 4); };
 
 // Chuỗi pin: nối tiếp theo từng hàng kiểu chữ chi, hai đầu chuỗi là cực dương và cực âm.
 function stringsOf(R) {                 // mỗi tấm mang số chuỗi q.s từ calc.js, nên kéo tấm đi vẫn thuộc chuỗi cũ
@@ -75,20 +78,20 @@ function cornerOf(G, need) {
 // Dời tủ DB thì inverter và pin đi theo, trừ món nào người dùng đã tự kéo riêng.
 function devices(R, V, G) {
   const fam = `${R.hybrid ? 'Hyb' : 'OnGrid'}-${R.phase === 1 ? '1F' : '3P'}`, code = `Invt-${fam}-${R.kw}kW`, known = CATALOG.inv[fam].includes(R.kw), own = R.inv?.w3, real = own ?? CATALOG.invSize[code], k = Math.min(1.9, .85 + R.kw / 70), sz = real ?? [.42 * k, .52 * k, .22 * k];
-  const c = cabinet(R.ac, R.phase), cw = [c[1], c[2], c[3]], big = false, bw = R.bess?.w3 ?? [.62, .82, .26], bn = R.batt ? Math.min(12, R.bn) : 0, bg = big ? .3 : .12, pos = G.B ? Object.fromEntries(Object.entries(V.pos ?? {}).map(([k, p]) => [k, wallOf(G, p)]).filter(q => q[1])) : V.pos ?? {}, beside = V.tu === 'inv';      // beside: tủ tổng, tủ ưu tiên đặt chung chỗ với inverter
-  const fix = q => { const p = pos[q.id]; if (p) Object.assign(q, {w: p.w, u: p.u, z: p.z}); return Object.assign(q, clampDev(q, G)); }, cab = (id, name, o) => fix({id, kind: 'cab', tag: 'tu', name, code: c[0], known: true, real: true, w3: cw, ...o});
+  const c = cabinet(R.ac, R.phase), vo = id => cabList(R.ac, R.phase).find(q => q[0] === V.vo?.[id]) ?? c, cD = vo('db'), cM = vo('main'), cP = vo('prio'), big = false, bw = R.bess?.w3 ?? [.62, .82, .26], bn = R.batt ? Math.min(12, R.bn) : 0, bg = big ? .3 : .12, pos = G.B ? Object.fromEntries(Object.entries(V.pos ?? {}).map(([k, p]) => [k, wallOf(G, p)]).filter(q => q[1])) : V.pos ?? {}, beside = V.tu === 'inv';      // beside: tủ tổng, tủ ưu tiên đặt chung chỗ với inverter
+  const fix = q => { const p = pos[q.id]; if (p) Object.assign(q, {w: p.w, u: p.u, z: p.z}); return Object.assign(q, clampDev(q, G)); }, cab = (id, name, o) => fix({id, kind: 'cab', tag: 'tu', name, code: vo(id)[0], known: true, real: true, w3: vo(id).slice(1), ...o});
   const invs = Array.from({length: R.units}, (_, i) => ({id: 'inv' + (i + 1), kind: 'inv', tag: 'inv', name: `Inverter ${R.inv?.name ?? (R.hybrid ? 'hybrid' : 'hòa lưới')} ${VNn(R.kw)} kW${R.units > 1 ? ' số ' + (i + 1) : ''}`, code, known, real: !!real && !R.inv?.dim0, w3: sz}));
-  const tall = Math.max(c[2], sz[1]), need = c[1] + .36 + R.units * (sz[0] + .4) + .1, cabs = beside ? .3 + (R.batt ? 2 : 1) * (c[1] + .3) : 0, [A, B] = cornerOf(G, need + cabs), w = need + cabs < G.len[B] - .8 || G.len[B] >= G.len[A] ? B : A, room = G.len[w] - .3;
+  const tall = Math.max(cD[2], sz[1]), need = cD[1] + .36 + R.units * (sz[0] + .4) + .1, cabs = beside ? .3 + cM[1] + .3 + (R.batt ? cP[1] + .3 : 0) : 0, [A, B] = cornerOf(G, need + cabs), w = need + cabs < G.len[B] - .8 || G.len[B] >= G.len[A] ? B : A, room = G.len[w] - .3;
   // Tủ tổng và tủ ưu tiên ở góc nhà gần điện lưới, cùng tường với cụm inverter nếu đủ chỗ, không thì sang tường trước.
-  const mw = .35 + c[1] + (R.batt ? c[1] + .45 : 0), xs = Math.max(G.len[w] * .38, mw + .6), same = !beside && w === B && xs + need <= room + .3, x = beside ? Math.max(cabs + .1, Math.min(Math.max(G.len[w] * .3, cabs + .1), G.len[w] - need - .1)) : same ? xs : Math.max(w === B ? .65 : .3, w === B ? Math.min(G.len[w] * .38, G.len[w] - need - .1) : .3);
-  const zt = Math.min(Math.max(2.05, tall + (bn && bw[1] < 1.2 ? bw[1] + .45 : .6)), G.fh - .45, G.H - .4), db = cab('db', 'Tủ DB Solar', {w, u: x + c[1] / 2, z: zt - c[2]});
-  const m = beside ? w : same || w === A ? B : A, dir = beside ? -1 : m === B ? 1 : -1, gap = beside ? .3 : .45, u0 = beside ? db.u - c[1] - .3 : m === B ? .35 + c[1] / 2 : G.len[A] - .35 - c[1] / 2, zm = Math.max(.2, 2 - c[2]);
+  const mw = .35 + cM[1] + (R.batt ? cP[1] + .45 : 0), xs = Math.max(G.len[w] * .38, mw + .6), same = !beside && w === B && xs + need <= room + .3, x = beside ? Math.max(cabs + .1, Math.min(Math.max(G.len[w] * .3, cabs + .1), G.len[w] - need - .1)) : same ? xs : Math.max(w === B ? .65 : .3, w === B ? Math.min(G.len[w] * .38, G.len[w] - need - .1) : .3);
+  const zt = Math.min(Math.max(2.05, tall + (bn && bw[1] < 1.2 ? bw[1] + .45 : .6)), G.fh - .45, G.H - .4), db = cab('db', 'Tủ DB Solar', {w, u: x + cD[1] / 2, z: zt - cD[2]});
+  const m = beside ? w : same || w === A ? B : A, dir = beside ? -1 : m === B ? 1 : -1, gap = beside ? .3 : .45, u0 = beside ? db.u - (cD[1] + cM[1]) / 2 - .3 : m === B ? .35 + cM[1] / 2 : G.len[A] - .35 - cM[1] / 2, zm = q => Math.max(.2, 2 - q[2]);
   // Món chưa kéo tay mà vướng món khác thì tự nhích ngang tới chỗ trống gần nhất.
   const free = (q, busy) => { if (pos[q.id] || !hits(q, busy)) return q; for (let d = .1; d < G.len[q.w]; d += .1) for (const s of [1, -1]) { const t = {...q, u: q.u + s * d}; if (Math.abs(clampDev(t, G).u - t.u) < 1e-6 && !hits({...t, w3: [t.w3[0] + .16, t.w3[1], t.w3[2]]}, busy)) return t; } return q; };
-  const main = free(cab('main', 'Tủ tổng', {w: m, u: u0, z: zm}), [db]), grid = [main]; if (R.batt) grid.push(free(cab('prio', 'Tủ ưu tiên', {w: m, u: u0 + dir * (c[1] + gap), z: zm}), [db, main]));
+  const main = free(cab('main', 'Tủ tổng', {w: m, u: u0, z: zm(cM)}), [db]), grid = [main]; if (R.batt) grid.push(free(cab('prio', 'Tủ ưu tiên', {w: m, u: u0 + dir * ((cM[1] + cP[1]) / 2 + gap), z: zm(cP)}), [db, main]));
   grid.push(fix({id: 'meter', kind: 'meter', tag: 'luoi', name: 'Công tơ điện lực', code: '', known: false, real: false, w3: [.24, .36, .14], w: beside || m === B ? A : B, u: beside || m === B ? G.len[A] - .35 : .35, z: 1.64}));
   // Xếp inverter về một bên tủ DB: bên phải trước, vướng thì bên trái. Hết tường thì lên hàng trên.
-  const top = db.z + c[2], row = s => { const x0 = db.u + s * (c[1] / 2 + .36), out = []; let x = x0, lv = 0, bad = 0;
+  const top = db.z + cD[2], row = s => { const x0 = db.u + s * (cD[1] / 2 + .36), out = []; let x = x0, lv = 0, bad = 0;
     for (const q of invs) { if ((s > 0 ? x + sz[0] > G.len[db.w] - .1 : x - sz[0] < .1) && x !== x0) { x = x0; lv++; } const p = {...q, w: db.w, u: x + s * sz[0] / 2, z: top - sz[1] + lv * (tall + .5)}, f = {...p, ...clampDev(p, G)}; bad += Math.abs(f.u - p.u) + Math.abs(f.z - p.z) > .01 ? 5 : 0; if (hits(f, [db, ...grid])) bad += 10; out.push(f); x += s * (sz[0] + .4); } return {out, bad: bad + lv}; };
   const a = row(1), b = a.bad ? row(-1) : a, row1 = []; for (const q of (b.bad < a.bad ? b : a).out) row1.push(free(fix(q), [db, ...grid, ...row1])); const out = [db, ...row1];
   if (bn) {
@@ -299,4 +302,4 @@ function movePanels(R, V) {
     if (b) for (const i of ids) { l[i].u += b[0]; l[i].v += b[1]; } }
   if (moved.size && bad()) R.layout = old; return R;
 }
-if (typeof module !== 'undefined') module.exports = {roofWires, zoneWires, WALLS, CATALOG, geom, frameOf, stringsOf, poleAt, devices, routes, measure, around, clampDev, hits, panelOK, groupOK, groupSnap, mates, dragPV, movePanels, panelSig, pvKey, pathLen, wayStart, wayMove, wayRoof, wayKeys, WAYS};
+if (typeof module !== 'undefined') module.exports = {CABINETS, cabList, roofWires, zoneWires, WALLS, CATALOG, geom, frameOf, stringsOf, poleAt, devices, routes, measure, around, clampDev, hits, panelOK, groupOK, groupSnap, mates, dragPV, movePanels, panelSig, pvKey, pathLen, wayStart, wayMove, wayRoof, wayKeys, WAYS};
