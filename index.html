@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8">
+<title>Dự toán Domi Solar</title>
+<meta name="claude:search" content="Phần mềm nội bộ Domi Solar: dự toán điện mặt trời theo giá net và hệ số, hiệu quả 20 năm, thiết kế 3D, xuất bản vẽ PDF, Excel chào giá và Excel nội bộ, lưu danh sách công trình ra Google Sheet.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="app.css"></head><body>
+<header><div class="wrap top">
+  <a class="logo" href="https://www.domisolar.com/"><img src="logo.webp" alt="DOMI Solar" width="104" height="52"></a>
+  <nav role="tablist" aria-label="Các bước">
+    <button role="tab" data-tab="du-toan" id="tab-du-toan" aria-controls="s-du-toan">Dự toán</button>
+    <button role="tab" data-tab="hieu-qua" id="tab-hieu-qua" aria-controls="s-hieu-qua">Hiệu quả</button>
+    <button role="tab" data-tab="thiet-ke" id="tab-thiet-ke" aria-controls="s-thiet-ke">Thiết kế</button>
+  </nav>
+  <button class="ghost" id="open-norm">Đơn giá</button>
+</div>
+<div class="wrap job"><button type="button" class="who" id="open-job"></button><button type="button" class="link" id="job-new">Khách mới</button></div></header>
+<main>
+<section id="s-du-toan" role="tabpanel" aria-labelledby="tab-du-toan">
+  <div class="wrap two">
+    <form class="form" id="f1">
+      <h1>Bạn cần hệ bao nhiêu kWp?</h1>
+      <fieldset><legend>Khách hàng</legend>
+        <div class="row2">
+          <label for="owner">Tên khách<span class="inp"><input id="owner" data-job autocomplete="off"></span></label>
+          <label for="phone">Số điện thoại<span class="inp"><input id="phone" data-job type="tel" inputmode="tel" autocomplete="off"></span></label>
+          <label for="pname" class="full">Địa chỉ công trình<span class="inp"><input id="pname" data-job autocomplete="off"></span></label>
+        </div>
+      </fieldset>
+      <fieldset><legend>Điện đang dùng</legend>
+        <div class="seg" data-seg="type"></div>
+        <div class="row2">
+          <label for="bill">Tiền điện mỗi tháng<span class="inp"><input id="bill" inputmode="decimal" autocomplete="off"><i>triệu đồng</i></span></label>
+          <label for="kwh">Điện dùng mỗi tháng<span class="inp"><input id="kwh" inputmode="numeric" autocomplete="off"><i>kWh</i></span></label>
+        </div>
+        <p class="hint" id="bill-hint"></p>
+        <div><label for="day">Điện dùng vào ban ngày, 6h đến 18h <output id="day-out"></output></label>
+        <input type="range" id="day" min="10" max="100" step="5"></div>
+        <div><span class="lab" id="phase-l">Số pha điện vào nhà</span><div class="seg" data-seg="phase" aria-labelledby="phase-l"></div></div>
+      </fieldset>
+      <fieldset><legend>Mái nhà</legend>
+        <div class="row2">
+          <label for="prov">Nơi lắp<select id="prov"></select></label>
+          <label for="roofT">Loại mái<select id="roofT"></select></label>
+          <label for="roof" class="full">Diện tích mái trống<span class="inp"><input id="roof" inputmode="decimal" autocomplete="off"><i>m²</i></span></label>
+        </div>
+        <div id="roof-note" role="status"></div>
+      </fieldset>
+      <fieldset><legend>Cỡ hệ</legend>
+        <div class="ways" id="ways" role="group" aria-label="Phương án"></div>
+      </fieldset>
+      <fieldset><legend>Pin lưu trữ</legend>
+        <label for="batt">Dung lượng<select id="batt"></select></label>
+        <div id="batt-note" role="status"></div>
+      </fieldset>
+    </form>
+    <aside class="card" id="r1" aria-live="polite"></aside>
+  </div>
+</section>
+<section id="s-hieu-qua" role="tabpanel" aria-labelledby="tab-hieu-qua" hidden>
+  <div class="wrap head"><h1 id="h2-title"></h1><p id="h2-sub"></p></div>
+  <div class="wrap filters">
+    <div><span class="lab">Số liệu lấy từ</span><div class="seg" data-seg="src"></div></div>
+    <div><span class="lab">Xem trong</span><div class="seg" data-seg="years"></div></div>
+    <div><span class="lab">Giá điện tăng mỗi năm</span><div class="seg" data-seg="growth"></div></div>
+  </div>
+  <div class="wrap" id="r2"></div>
+</section>
+<section id="s-thiet-ke" role="tabpanel" aria-labelledby="tab-thiet-ke" hidden>
+  <h1 class="sr">Thiết kế</h1>
+  <div class="wrap steps"><div class="seg" data-seg="step" aria-label="Các bước thiết kế"></div></div>
+  <div class="wrap two wide" id="tk">
+    <form class="form" id="f3"></form>
+    <div id="r3">
+      <div class="seg slim" data-seg="look" aria-label="Xem"></div>
+      <div id="v3" hidden>
+        <div class="v3-main">
+          <div class="v3-stage" id="v3-stage">
+            <svg class="v3-lead" aria-hidden="true"><path fill="none" stroke="#142741" stroke-width=".8" stroke-opacity=".55"/></svg><div class="v3-labels" aria-hidden="true"></div>
+            <p class="v3-load" id="v3-load">Đang tải mô hình 3D...</p>
+            <div class="v3-bar" id="v3-scenes" role="group" aria-label="Góc nhìn có sẵn"></div>
+            <div class="v3-kit"><button type="button" id="v3-lay" aria-expanded="false" aria-controls="v3-tags">Ẩn, hiện</button><button type="button" data-grp="0" aria-pressed="true">Kéo từng tấm</button><button type="button" data-grp="1" aria-pressed="false">Kéo cả chuỗi</button></div>
+            <div class="v3-tags" id="v3-tags" hidden></div>
+            <button type="button" class="v3-undo" id="v3-undo" data-v3="undo" hidden>Hoàn tác</button>
+            <div class="v3-zoom"><button type="button" data-v3="in" aria-label="Phóng to">+</button><button type="button" data-v3="out" aria-label="Thu nhỏ">−</button><button type="button" data-v3="fit">Vừa khung</button><button type="button" data-v3="full">Toàn màn hình</button></div>
+            <output class="v3-live" id="v3-live" hidden></output>
+          </div>
+        </div>
+        <div class="v3-side"><div id="v3-sel" aria-live="polite"></div></div>
+      </div>
+      <div id="paper" hidden><div class="pager" id="pager"></div><div class="sheet" id="sheet"></div></div>
+      <p class="note bad" id="no-roof" hidden>Mái chưa đặt được tấm nào. Kiểm tra lại diện tích, chiều dài mái và khoảng chừa mép.</p>
+    </div>
+  </div>
+</section>
+</main>
+<footer><div class="wrap"><p><b>DOMI SOLAR</b><br>431 Tô Hiến Thành, Phường Diên Hồng, TP. Hồ Chí Minh</p><p>Hotline 0917 636 338<br>domisolarvn@gmail.com</p><p>Thiết kế cơ sở. Con số cuối cùng chốt sau khảo sát thực địa.</p></div></footer>
+<dialog id="norm" class="dlg"><form method="dialog" id="norm-f"></form></dialog>
+<dialog id="jobs" class="dlg"><form method="dialog" id="jobs-f"></form></dialog>
+<input type="file" id="file-in" accept=".json" hidden>
+<div id="mini"><div class="wrap"><div class="mn" id="mini-n"></div><p id="out-msg" role="status" hidden></p><button type="button" class="ghost" id="job-save">Lưu công trình</button><div class="pop"><button type="button" class="cta" id="out-btn" aria-expanded="false" aria-controls="out-list">Xuất file</button><div id="out-list" hidden><button type="button" data-out="pdf">Bản vẽ PDF</button><button type="button" data-out="xlsx">Excel gửi khách</button><button type="button" data-out="goc">Excel nội bộ, có hệ số</button><button type="button" data-out="note">PDF gộp cho Domi Note</button></div></div></div></div>
+<div id="tip" hidden></div>
+<script src="calc.js"></script><script src="gia-net.js"></script><script src="draw.js"></script><script src="model.js"></script><script src="view3d.js"></script><script src="export.js"></script><script src="cong-trinh.js"></script><script src="app.js"></script>
+</body></html>

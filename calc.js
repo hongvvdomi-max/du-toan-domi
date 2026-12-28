@@ -1,0 +1,401 @@
+// Phần tính toán. Không đụng tới giao diện, chạy được cả trong trình duyệt lẫn node.
+// Đơn vị tiền: đồng. Giá trong mã này là giá bán tạm. Giá net và hệ số nằm ở file gia-net.js riêng, không đưa lên kho công khai.
+'use strict';
+// PVout EVN 2026, kWh mỗi kWp theo tháng 1 đến 12 (lấy từ bộ tính đang chạy trên domisolar.com).
+const PVOUT = {
+  "Tuyên Quang": [49, 37, 52, 68, 108, 109, 120, 112, 107, 93, 80, 63],
+  "Cao Bằng": [57, 54, 62, 77, 108, 115, 115, 114, 110, 98, 86, 69],
+  "Lai Châu": [105, 107, 128, 134, 139, 104, 119, 117, 118, 111, 108, 101],
+  "Lào Cai": [89, 92, 104, 111, 120, 113, 114, 108, 101, 92, 91, 88],
+  "Thái Nguyên": [51, 36, 51, 65, 101, 102, 119, 105, 104, 91, 78, 60],
+  "Điện Biên": [110, 112, 129, 133, 139, 112, 123, 118, 123, 117, 111, 104],
+  "Lạng Sơn": [58, 42, 55, 68, 99, 103, 118, 103, 103, 91, 79, 63],
+  "Sơn La": [106, 103, 117, 121, 126, 120, 125, 120, 119, 114, 108, 102],
+  "Phú Thọ": [46, 39, 54, 69, 103, 109, 109, 108, 100, 88, 76, 55],
+  "Bắc Ninh": [47, 35, 49, 63, 98, 100, 108, 102, 95, 89, 75, 55],
+  "Quảng Ninh": [55, 43, 57, 69, 98, 102, 109, 105, 100, 95, 81, 63],
+  "Hà Nội": [44, 33, 47, 63, 100, 105, 110, 104, 96, 85, 73, 52],
+  "Hải Phòng": [47, 33, 47, 61, 97, 101, 106, 102, 92, 87, 74, 55],
+  "Hưng Yên": [45, 31, 45, 62, 99, 106, 109, 103, 93, 84, 72, 52],
+  "Ninh Bình": [53, 34, 49, 67, 109, 116, 120, 104, 98, 83, 74, 57],
+  "Thanh Hóa": [64, 45, 61, 80, 123, 129, 132, 115, 107, 90, 82, 66],
+  "Nghệ An": [104, 85, 100, 108, 116, 121, 112, 112, 114, 99, 99, 99],
+  "Hà Tĩnh": [80, 62, 84, 118, 121, 133, 123, 120, 101, 77, 69, 64],
+  "Quảng Trị": [87, 74, 92, 113, 125, 133, 114, 125, 103, 84, 84, 82],
+  "Huế": [93, 83, 99, 116, 131, 135, 119, 135, 106, 89, 88, 84],
+  "Đà Nẵng": [97, 86, 113, 131, 144, 139, 125, 139, 120, 95, 95, 86],
+  "Quảng Ngãi": [119, 121, 138, 145, 145, 136, 125, 129, 115, 108, 107, 108],
+  "Gia Lai": [120, 116, 138, 150, 143, 133, 119, 141, 119, 113, 106, 98],
+  "Đắk Lắk": [109, 114, 145, 148, 149, 142, 133, 139, 126, 113, 99, 92],
+  "Khánh Hòa": [111, 115, 146, 152, 155, 152, 145, 153, 135, 117, 100, 94],
+  "Lâm Đồng": [139, 139, 161, 152, 142, 129, 118, 130, 115, 121, 117, 120],
+  "Đồng Nai": [140, 139, 150, 146, 141, 127, 122, 120, 113, 121, 122, 129],
+  "Tây Ninh": [113, 106, 123, 122, 130, 124, 115, 125, 105, 114, 110, 110],
+  "TP. Hồ Chí Minh": [119, 110, 132, 126, 133, 120, 115, 123, 106, 116, 112, 114],
+  "Đồng Tháp": [118, 111, 126, 127, 124, 112, 110, 118, 99, 106, 104, 107],
+  "An Giang": [123, 113, 121, 123, 123, 108, 104, 111, 96, 106, 105, 112],
+  "Vĩnh Long": [112, 111, 128, 124, 121, 109, 104, 112, 97, 100, 100, 103],
+  "Cần Thơ": [111, 108, 121, 121, 118, 103, 99, 106, 94, 97, 97, 102],
+  "Cà Mau": [109, 104, 117, 120, 119, 99, 96, 100, 90, 97, 95, 101],
+};
+const DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const TARIFF = {                       // chưa VAT, áp dụng từ 1/11/2026
+  home: [[100, 1901], [200, 2289], [400, 2894], [700, 3456], [Infinity, 3844]],
+  biz: {normal: 3089, low: 1880, peak: 5313},
+  prod: {normal: 1966, low: 1274, peak: 3586},
+};
+// GIÁ BÁN TẠM, đồng. Dòng nào có giá net (trong gia-net.js hoặc người dùng nhập) thì dòng đó tính bằng giá net × hệ số.
+const NORM = {
+  pv: 3630, bt: 2740e3,                                 // tấm pin đ/Wp, pin lưu trữ đ/kWh
+  fr_ton: 800e3, fr_ngoi: 1450e3, fr_bt: 1150e3, fr_khung: 700e3, steel: 250e3,  // phụ kiện lắp đ/tấm; khung sắt đ/m²
+  dc: 21600, ac: 59000, pe: 77000, ct: 49500, tube: 36000, tray: 1500e3,        // đ/m, riêng máng và phụ kiện tính theo hệ
+  db1: 3500e3, db3: 6000e3, prio: 2500e3, meas: 1300e3, batw: 450e3,
+  earth: 1500e3, earthP: 62000, work: 2200e3, ship: 3700e3, stand: 800e3, other: 0,
+  sellPrice: 845, sellCap: 50, sell: 0, upkeep: 1, degrade: 0.5, growth: 0, battYear: 12,
+  vat: new Date().getFullYear() >= 2027 ? 10 : 8,
+};
+const INVT = {on1: 'Hòa lưới 1 pha', on3: 'Hòa lưới 3 pha', hyb1: 'Hybrid 1 pha', hyb3: 'Hybrid 3 pha'};
+const INVK = {on1: [3.5e6, 1.5e6], on3: [8e6, .85e6], hyb1: [4.5e6, 2.7e6], hyb3: [20e6, 2.15e6]};
+const invKey = (hybrid, phase) => (hybrid ? 'hyb' : 'on') + phase;
+const invType = t => INVK[t] ? t : invKey(INVS[t].hy, INVS[t].ph);
+const invPrice = (t, kw) => Math.round((INVK[invType(t)][0] + INVK[invType(t)][1] * kw) / 1e5) * 1e5;
+// B là sổ giá: {H: hệ số theo nhóm hoặc theo dòng, H0: hệ số gốc lúc chưa sửa, G: {mã dòng: {k: giá net, j: hệ số riêng, div, from}}}.
+// Dòng chưa có giá net thì suy ngược từ giá bán tạm: giá net = giá bán ÷ hệ số. m quy đổi từ đơn vị trong sổ ra đơn vị của dòng.
+function priceOf(B, gid, id, g, sell, m = 1) {
+  const b = B?.G?.[gid], j = b?.j ?? B?.H?.[id] ?? B?.H?.[g] ?? 1, j0 = B?.H0?.[id] ?? B?.H0?.[g] ?? j, k = b?.k != null ? Math.round(b.k / (b.div ?? 1) * m) : Math.round(r100(sell) / j0);
+  return {j, k, price: Math.round(+(j * k).toPrecision(14)), from: b?.from ?? '', own: !!b?.own, net: b?.k != null};
+}
+const pvPrice = (B, N, p) => priceOf(B, 'pv_' + p.key, 'pv', 'panel', N.pv * p.w, p.w);
+const btPrice = (B, N, key) => priceOf(B, 'bess_' + key, 'bess', 'bess', N.bt * BESS[key].kwh, BESS[key].kwh);
+const ivPrice = (B, fam, kw) => priceOf(B, `inv_${fam}_${kw}`, 'inv', 'inv', invPrice(fam, kw));
+// Mốc thị trường: triệu cố định + triệu mỗi kWp, rút từ các gói đang bán công khai. Chỉ để đối chiếu, không dùng tính giá.
+const MARKET = {1: [27.8, 7.7], 3: [35.5, 8.1], biz: [38.6, 9.13], prod: [174.6, 8.34], batt: [4, 5]};
+const ROOFS = {
+  ton: {name: 'Mái tôn, dốc', use: 0.85, pitch: 10},
+  ngoi: {name: 'Mái ngói', use: 0.70, pitch: 28},
+  bt: {name: 'Mái bê tông, bằng', use: 0.65, pitch: 0},
+  khung: {name: 'Khung thép trên sân thượng', use: 0.75, pitch: 10},
+};
+// DANH MỤC SẢN PHẨM. Kích thước, điện áp lấy theo số hãng và nhà phân phối công bố (tra tháng 12/2026). Số nào chưa thấy thì để trống.
+// Tấm pin: w công suất Wp, a × b dài × rộng (m), voc điện áp hở mạch ở STC (V), isc, imp, vmp, kg, eff hiệu suất %. est: điện áp chưa thấy trong tài liệu hãng.
+const PV = (key, brand, model, w, a, b, voc, o) => [key, {key, name: `${brand} ${w} Wp`, brand, model, w, a, b, voc, eff: +(w / a / b / 10).toFixed(1), ...o}];
+const PANELS = Object.fromEntries([
+  PV('ja640', 'JA Solar', 'JAM72D42-640/LB', 640, 2.465, 1.134, 52.87, {vmp: 44.29, isc: 15.31, imp: 14.45, kg: 34.6, eff: 22.9}),
+  PV('ja640s', 'JA Solar', 'JAM66D45-640/LB', 640, 2.382, 1.134, 49.39, {isc: 16.24, imp: 15.48, kg: 33.1, name: 'JA Solar 640 Wp bản ngắn'}),
+  PV('ja650', 'JA Solar', 'JAM66D50-650/GB', 650, 2.382, 1.134, 49.8, {est: 1, kg: 32.8, eff: 24.1}),
+  PV('lg640', 'LONGi', 'LR7-72HVH-640M', 640, 2.382, 1.134, 53.7), PV('lg650', 'LONGi', 'LR7-72HVH-650M', 650, 2.382, 1.134, 53.9), PV('lg655', 'LONGi', 'LR7-72HVH-655M', 655, 2.382, 1.134, 54),
+  PV('ae630', 'AE Solar', 'AE630CMER-132BDS', 630, 2.383, 1.133, 50.2, {vmp: 42, isc: 16.09, imp: 15, kg: 33.7, eff: 23.34}),
+  PV('jk640', 'Jinko', 'JKM640N-66HL4M-BDV', 640, 2.382, 1.134, 49.88), PV('jk650', 'Jinko', 'JKM650N-66HL4M-BDV', 650, 2.382, 1.134, 50.28),
+]);
+// Inverter theo dòng: ph số pha, hy có cổng pin, v điện áp DC cao nhất (V), ns số chuỗi cắm được, w3 rộng × cao × sâu (m), kg, ip, eff, bh năm bảo hành, m(kW) ra tên model.
+// Ô nào đổi theo công suất thì là hàm của kW.
+const at = (x, k) => typeof x === 'function' ? x(k) : x;
+const INVS = {
+  solis_hy1: {brand: 'Solis', name: 'Solis S6 1 pha', ph: 1, hy: 1, kw: [3, 5, 6, 8, 10, 12, 14, 16, 18], v: k => k > 10 ? 550 : 500, ns: k => k > 10 ? 6 : k > 6 ? 4 : 2, w3: k => k > 10 ? [.459, .845, .313] : [.335, .56, .253], kg: k => k === 6 ? 23 : k === 12 ? 55.5 : null, eff: k => k === 6 ? 96.2 : null, ip: 'IP66', bh: 5, m: k => k > 10 ? `S6-EH1P${k}K03-NV-YD-L` : `S6-EH1P${k}K-L-${k === 3 ? 'PRO' : 'PLUS'}`},
+  solis_hy3: {brand: 'Solis', name: 'Solis S6 3 pha, pin áp thấp', ph: 3, hy: 1, kw: [8, 10, 12, 15, 18], ns: k => k > 10 ? 4 : 3, w3: [.43, .66, .305], bh: 5, m: k => `S6-EH3P${k}K02-NV-YD-L`},
+  solis_hv3: {brand: 'Solis', name: 'Solis S6 3 pha, pin áp cao', ph: 3, hy: 1, hv: 1, kw: [6, 10, 15, 20, 30, 40, 50], ns: k => k > 30 ? 8 : k > 20 ? 6 : k > 10 ? 4 : 2, w3: k => k > 20 ? [.7, .6, .36] : [.6, .5, .23], dim0: 1, bh: 5, m: k => `S6-EH3P${k}K${k < 15 ? '2' : ''}-H`},
+  solis_on1: {brand: 'Solis', name: 'Solis bám tải 1 pha', ph: 1, kw: [3, 5, 6, 8, 10], v: 550, ns: k => k === 3 ? 1 : k === 10 ? 3 : 2, w3: k => k > 6 ? [.333, .543, .164] : [.31, .543, .16], dim0: 1, bh: 5, m: k => k === 10 ? 'S5-GR1P10K' : k === 8 ? 'S6-GR1P8K2' : `S6-GR1P${k}K-${k === 3 ? 'M' : 'S'}`},
+  solis_on3: {brand: 'Solis', name: 'Solis bám tải 3 pha', ph: 3, kw: [5, 10, 15, 20, 25, 30, 40, 50, 60, 110, 125, 150], v: 1100, ns: k => k > 125 ? 21 : k > 60 ? 20 : k > 50 ? 12 : k > 30 ? 8 : k > 20 ? 6 : k > 10 ? 4 : 2, w3: k => k > 60 ? [1.05, .567, .345] : k > 20 ? [.647, .629, .252] : [.31, .563, .219], dim0: k => k > 20, bh: 5, m: k => ({60: 'S6-GC3P60K05-NV-ND', 125: 'S6-GC125K', 150: 'S6-GC3P150K07-NV-ND'})[k] ?? (k > 20 ? `S5-GC${k}K` : `S5-GR3P${k}K`)},
+  hw_hy1: {brand: 'Huawei', name: 'Huawei 1 pha', ph: 1, hy: 1, hv: 1, kw: [5, 6, 8, 10], v: 600, w3: [.425, .3765, .15], m: k => `SUN2000-${k}K-${k < 8 ? 'LB0' : 'LC0'}`},
+  hw_hy3: {brand: 'Huawei', name: 'Huawei 3 pha', ph: 3, hy: 1, hv: 1, kw: [8, 10, 12, 15, 20, 25], v: 1100, w3: [.546, .46, .228], m: k => `SUN2000-${k}K-${k < 15 ? 'MAP0' : 'MB0'}`},
+  hw_on1: {brand: 'Huawei', name: 'Huawei L1', ph: 1, kw: [3, 5, 6], v: 600, ns: 2, w3: [.365, .375, .156], m: k => `SUN2000-${k}KTL-L1`},
+  sg_hy1: {brand: 'Sungrow', name: 'Sungrow MG-RL', ph: 1, hy: 1, kw: [5, 6], v: 500, ns: 2, w3: [.532, .34, .208], kg: 18, bh: 5, m: k => `MG${k}RL`},
+  sg_on1: {brand: 'Sungrow', name: 'Sungrow RS', ph: 1, kw: [8, 10], v: 600, w3: [.49, .34, .17], m: k => `SG${k}${k < 10 ? '.0' : ''}RS`},
+  sg_on3: {brand: 'Sungrow', name: 'Sungrow RT', ph: 3, kw: [5, 6, 8, 10, 12, 15, 20], v: 1100, w3: [.37, .48, .195], m: k => `SG${k}${k < 10 ? '.0' : ''}RT`},
+  aux_hy1: {brand: 'Auxsol', name: 'Auxsol 1 pha', ph: 1, hy: 1, kw: [6, 8, 10], w3: [.35, .56, .237], bh: 10, m: k => `ASG-${k}SL-ZL`},
+  aux_hy3: {brand: 'Auxsol', name: 'Auxsol 3 pha, pin áp thấp', ph: 3, hy: 1, kw: [10, 12, 15], w3: [.38, .625, .27], bh: 10, m: k => `ASG-${k}TL-ZL`},
+  aux_on1: {brand: 'Auxsol', name: 'Auxsol bám tải 1 pha', ph: 1, kw: [5, 6, 10], ns: 2, w3: [.33, .4, .16], dim0: 1, ip: 'IP66', bh: 10, m: k => `ASN-${k}SL${k < 10 ? '-Plus' : ''}`},
+  aux_on3: {brand: 'Auxsol', name: 'Auxsol bám tải 3 pha', ph: 3, kw: [10, 20, 25, 30, 40, 50, 75, 80, 110], w3: k => k > 40 ? [.85, .6, .3] : [.5, .45, .2], dim0: 1, ip: 'IP66', bh: 10, m: k => ({10: 'ASN-10TL-G2', 30: 'ASN-30TL-G2', 50: 'ASN-50TL-G2', 75: 'ASN-75TL-G2', 80: 'ASN-80TL-G2', 110: 'ASN-110TL-PLUS'})[k] ?? `ASN-${k}TL`},
+  deye_hy1: {brand: 'Deye', name: 'Deye SG05LP1', ph: 1, hy: 1, kw: [5, 6], ns: 2, w3: [.33, .58, .232], m: k => `SUN-${k}K-SG05LP1-EU`},
+  deye_hy3: {brand: 'Deye', name: 'Deye SG04LP3', ph: 3, hy: 1, kw: [5, 6, 8, 10, 12], v: 800, w3: [.422, .658, .254], m: k => `SUN-${k}K-SG04LP3-EU`},
+};
+const autoFam = (hybrid, phase) => `solis_${hybrid ? 'hy' : 'on'}${phase}`;
+// Pin lưu trữ: kwh mỗi bộ, w3 rộng × cao × sâu (m), hv là pin điện áp cao, cyc số chu kỳ. dim0: kích thước là hình minh họa, chưa có số hãng.
+const BESS = {
+  ew5: {brand: 'Easyway', name: 'Easyway UNIV5200', kwh: 5.22, w3: [.45, .5, .16], dim0: 1, kg: 41, ip: 'IP20', cyc: 8000, bh: 10}, ew7: {brand: 'Easyway', name: 'Easyway UNIV7600W', kwh: 7.68, w3: [.45, .65, .18], dim0: 1, kg: 62, ip: 'IP20', cyc: 8000, bh: 10},
+  ew10: {brand: 'Easyway', name: 'Easyway UNIV-10.5kWh WP', kwh: 10.55, w3: [.5, .8, .2], dim0: 1, kg: 82, ip: 'IP65', cyc: 8000, bh: 10}, ew16: {brand: 'Easyway', name: 'Easyway UNIV-16kWh WP', kwh: 16.08, w3: [.48, .86, .25], dim0: 1, kg: 120, ip: 'IP65', cyc: 8000, bh: 10},
+  dy_pl: {brand: 'Dyness', name: 'Dyness PowerBrick PLUS', kwh: 16, w3: [.435, .857, .233], dim0: 1, kg: 116, ip: 'IP65', cyc: 8000, bh: 7}, dy_sc: {brand: 'Dyness', name: 'Dyness PowerBrick SC', kwh: 16, w3: [.435, .857, .233], dim0: 1, kg: 116, ip: 'IP20', cyc: 8000, bh: 7}, dy_pb: {brand: 'Dyness', name: 'Dyness PowerBrick', kwh: 14.336, w3: [.435, .857, .233], kg: 114, ip: 'IP20', cyc: 8000, bh: 10},
+  aux16: {brand: 'Auxsol', name: 'Auxsol ABL02-16L65', kwh: 16.07, w3: [.48, .862, .246], kg: 120, ip: 'IP65', cyc: 8000, bh: 10}, so16: {brand: 'Solis', name: 'Solis IntelliHome-16kWh-OD', kwh: 16, w3: [.47, 1.075, .175], kg: 122, ip: 'IP66', cyc: 6000, bh: 10}, de_f16: {brand: 'Deye', name: 'Deye SE-F16', kwh: 16, w3: [.4, .708, .233]},
+  hw_7: {brand: 'Huawei', name: 'Huawei LUNA2000-7-S1', kwh: 6.9, hv: 1, w3: [.59, .4, .255], dim0: 1}, hw_14: {brand: 'Huawei', name: 'Huawei LUNA2000-14-S1', kwh: 13.8, hv: 1, w3: [.59, .77, .255], dim0: 1}, hw_21: {brand: 'Huawei', name: 'Huawei LUNA2000-21-S1', kwh: 20.7, hv: 1, w3: [.59, 1.14, .255], dim0: 1},
+  dy_t7: {brand: 'Dyness', name: 'Dyness Tower T7', kwh: 7.1, hv: 1, w3: [.504, .6, .38], dim0: 1, kg: 105, ip: 'IP54', cyc: 6000, bh: 10}, dy_t10: {brand: 'Dyness', name: 'Dyness Tower T10', kwh: 10.66, hv: 1, w3: [.504, .78, .38], dim0: 1, kg: 146, ip: 'IP54', cyc: 6000, bh: 10}, dy_t14: {brand: 'Dyness', name: 'Dyness Tower T14', kwh: 14.33, hv: 1, w3: [.504, .95, .38], dim0: 1, kg: 187, ip: 'IP54', cyc: 6000, bh: 10},
+  dy_t17: {brand: 'Dyness', name: 'Dyness Tower T17', kwh: 17.76, hv: 1, w3: [.504, 1.12, .38], dim0: 1, ip: 'IP54', cyc: 6000, bh: 10}, dy_t21: {brand: 'Dyness', name: 'Dyness Tower T21', kwh: 21.31, hv: 1, w3: [.504, 1.3, .38], dim0: 1, kg: 228, ip: 'IP54', cyc: 6000, bh: 10},
+};
+// Chưa chọn hãng pin thì lấy bộ có thật gần dung lượng cần nhất. Inverter áp cao chỉ ghép pin áp cao.
+function autoBess(want, fam) {
+  const L = !fam?.hv ? ['ew5', 'ew7', 'ew10', 'dy_pl'] : fam.brand === 'Huawei' ? ['hw_7', 'hw_14', 'hw_21'] : ['dy_t7', 'dy_t10', 'dy_t14', 'dy_t17', 'dy_t21']; let b = null;
+  for (const k of L) { const n = Math.max(1, Math.round(want / BESS[k].kwh)), cost = Math.abs(n * BESS[k].kwh - want) + (n - 1) * 1.5; if (!b || cost < b.cost) b = {k, cost}; }
+  return b.k;
+}
+const YEARS = 20, USABLE = 0.9, EFF = 0.9, WEATHER = [0.5, 1, 1.5];
+const SUN = Array.from({length: 12}, (_, i) => Math.sin(Math.PI * (i + 0.5) / 12)), SUNSUM = SUN.reduce((a, b) => a + b);
+// Điện dùng ngoài giờ nắng: cao điểm 17h30-22h30 (trừ Chủ nhật), thấp điểm 0h-6h.
+const NIGHT = {peak: 0.6 * 6 / 7, normal: 0.15 + 0.6 / 7, low: 0.25};
+
+function homeBill(kwh, vat) {
+  let from = 0, t = 0;
+  for (const [to, p] of TARIFF.home) { if (kwh <= from) break; t += (Math.min(kwh, to) - from) * p; from = to; }
+  return t * (1 + vat / 100);
+}
+const touAvg = (type, day) => { const p = TARIFF[type], n = 1 - day / 100;
+  return day / 100 * p.normal + n * (NIGHT.peak * p.peak + NIGHT.normal * p.normal + NIGHT.low * p.low); };
+const billOf = (type, kwh, day, vat) => type === 'home' ? homeBill(kwh, vat) : kwh * touAvg(type, day) * (1 + vat / 100);
+function kwhOf(type, money, day, vat) {
+  if (type !== 'home') return money / (touAvg(type, day) * (1 + vat / 100));
+  let left = money / (1 + vat / 100), from = 0;
+  for (const [to, p] of TARIFF.home) { if (left <= (to - from) * p) return from + left / p; left -= (to - from) * p; from = to; }
+}
+
+// Khoảng giá thị trường của gói cùng cỡ [thấp, cao], chỉ để so sánh. Hệ không pin: một con số.
+function market(type, phase, kwp, batt = 0) {
+  if (!kwp) return [0, 0];
+  const f = ([a, b]) => a + b * kwp, biz = f(MARKET.biz), m = type === 'home' ? f(MARKET[phase]) : Math.max(f(MARKET[3]), type === 'prod' ? Math.min(biz, f(MARKET.prod)) : biz);
+  return MARKET.batt.map(x => 1e6 * (m + batt * x));
+}
+
+// Một năm vận hành, tính từng tháng. o: {type, kwh, day, pv[12], batt, N}
+function year(o, kwp) {
+  const N = o.N, vat = 1 + N.vat / 100, months = [];
+  let T = {gen: 0, direct: 0, fromBatt: 0, spare: 0, sold: 0, saving: 0, income: 0};
+  const bill = billOf(o.type, o.kwh, o.day, N.vat);
+  for (let m = 0; m < 12; m++) {
+    const d = DAYS[m], load = o.kwh / d, hour = load * o.day / 100 / 12, night = load * (1 - o.day / 100), gen = kwp * o.pv[m] / d;
+    let dir = 0, bat = 0, sp = 0;
+    for (const w of WEATHER) {
+      const g = gen * w, u = SUN.reduce((s, x) => s + Math.min(g * x / SUNSUM, hour), 0);
+      const c = Math.min(g - u, o.batt * USABLE, night / EFF);
+      dir += u; bat += c * EFF; sp += g - u - c;
+    }
+    dir *= d / 3; bat *= d / 3; sp *= d / 3;
+    let saving;
+    if (o.type === 'home') saving = bill - homeBill(Math.max(0, o.kwh - dir - bat), N.vat);
+    else {
+      const p = TARIFF[o.type]; let left = bat; saving = dir * p.normal;
+      for (const k of ['peak', 'normal', 'low']) { const u = Math.min(left, night * d * NIGHT[k]); saving += u * p[k]; left -= u; }
+      saving *= vat;
+    }
+    const total = kwp * o.pv[m], sold = N.sell ? Math.min(sp, total * N.sellCap / 100) : 0;
+    const r = {gen: total, direct: dir, fromBatt: bat, spare: sp, sold, saving, income: sold * N.sellPrice};
+    months.push({...r, before: bill, after: Math.max(0, bill - saving)});
+    for (const k in T) T[k] += r[k];
+  }
+  return {...T, used: T.direct + T.fromBatt, months, bill};
+}
+
+const battCost = o => o.batt && o.bess ? battUnits(o) * btPrice(o.B, o.N, o.bess.key).price : 0;
+function cash(o, r, cost) {
+  const N = o.N, flow = [-cost], rows = [];
+  let payback = null;
+  for (let y = 1; y <= YEARS; y++) {
+    const k = (1 - N.degrade / 100) ** (y - 1), g = (1 + N.growth / 100) ** (y - 1);
+    const save = r.saving * k * g, income = r.income * k, up = N.upkeep / 100 * cost;
+    const swap = o.batt && N.battYear === y ? battCost(o) : 0;
+    const net = save + income - up - swap, before = flow[y - 1], after = before + net;
+    if (payback === null && before < 0 && after >= 0) payback = y - 1 + -before / net;
+    flow.push(after); rows.push({y, gen: r.gen * k, save, income, up, swap, net, after});
+  }
+  return {flow, rows, payback, irr: irr([-cost, ...rows.map(x => x.net)])};
+}
+function irr(v) {
+  const f = i => v.reduce((s, x, n) => s + x / (1 + i) ** n, 0);
+  let a = -0.5, b = 3; if (!(f(a) > 0) || f(b) > 0) return null;
+  for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (f(m) > 0) a = m; else b = m; }
+  return a;
+}
+// Số pha do người dùng chọn. Chưa chọn thì nhà ở là 1 pha, còn lại 3 pha.
+const phaseOf = (type, pick) => pick && pick !== 'auto' ? +pick : type === 'home' ? 1 : 3;
+
+const STD = 15;                         // tab Dự toán: mỗi tuyến dây 15 m
+// Tab 1. Công suất = điện dùng một năm × mức phủ ÷ sản lượng mỗi kWp. cap: số tấm mái đặt được sau khi chừa mép, tính y như tab Thiết kế.
+function estimate(o, n) {
+  const kw = o.panel.w / 1000, y1 = o.pv.reduce((a, b) => a + b), phase = phaseOf(o.type, o.phase); o = {...o, phase};
+  const raw = o.kwh > 0 ? Math.max(1, Math.round(o.kwh * 12 * o.cover / 100 / y1 / kw)) : 0, suggested = evenN(raw, strMax(o.panel, phase));
+  const own = o.strs?.length ? o.strs.reduce((t, q) => t + q.r * q.c, 0) : 0, panels = own || (n != null ? Math.max(2, Math.ceil(n / 2) * 2) : suggested), kwp = panels * kw, g = gear(o, kwp, panels, own ? o.strs.length : 1); o = {...o, batt: g.batt, bess: g.bess};
+  const perStr = strMax(o.panel, phase, g.vmax), strings = own ? o.strs.length : splitStr(panels, perStr, g.units, g.maxStr).m;
+  const b = panels ? bom({...o, ...g, n: panels, kwp, phase, strings, dPV: STD, dGrid: STD, dBack: STD, dCT: STD, pe: true, steel: undefined}) : {total: 0, quote: [], items: []};
+  const cost = b.total, r = year(o, kwp), fit = o.area ? fitFace(o.len, o.area / o.faces / o.len, o.panel, o.roofT, o.dir, o.edge) : null;
+  return {suggested, panels, n: panels, kwp, phase, cost, y1, strings, bn: b.bn, ...g, ac: g.kw * g.units, quote: b.quote, items: b.items, cap: fit ? fit.max * o.faces : Infinity, need: panels * o.panel.a * o.panel.b / ROOFS[o.roofT].use, ...r, ...cash(o, r, cost)};
+}
+// Pin lưu trữ nên lắp bao nhiêu: đủ chứa phần điện dư ban ngày mà ban đêm còn dùng hết, chia cho phần dùng được của pin.
+function battAdvice(o, kwp) {
+  const r = year({...o, batt: 0}, kwp), spare = r.spare / 365, night = o.kwh * 12 / 365 * (1 - o.day / 100), need = Math.min(spare, night) / USABLE;
+  const packs = [5.22, 7.68, 10.55, 16, 21.1, 32], fit = packs.filter(x => x <= need * 1.15), size = need < 3.5 ? 0 : need > 40 ? Math.floor(need * 1.1 / 16) * 16 : fit[fit.length - 1] ?? packs[0];
+  return {spare, night, need, size, short: spare < night ? 'spare' : 'night'};
+}
+
+// ---------- Tab 3: thiết kế theo điều kiện thật ----------
+const EDGE = .3, GAP = 0.02;              // EDGE: chừa mép mái mặc định, m. Sửa được ở tab Thiết kế.
+function fitFace(L, s, p, roofT, dir, edge = EDGE) {
+  const rg = roofT === 'bt' ? 0.4 : GAP, best = [];
+  for (const d of dir === 'auto' ? ['doc', 'ngang'] : [dir === 'ngang' ? 'ngang' : 'doc']) {   // doc: chiều dài tấm chạy theo độ dốc mái
+    const [w, h] = d === 'doc' ? [p.b, p.a] : [p.a, p.b];
+    const cols = Math.max(0, Math.floor((L - 2 * edge + GAP) / (w + GAP) + 1e-9)), rows = Math.max(0, Math.floor((s - 2 * edge + rg) / (h + rg) + 1e-9));
+    best.push({dir: d, w, h, rg, cols, rows, max: cols * rows});
+  }
+  return best.sort((a, b) => b.max - a.max)[0];
+}
+// Chia k tấm thành các chuỗi đều nhau, ưu tiên mỗi chuỗi có số tấm chẵn. min: số chuỗi ít nhất.
+function splitStr(k, perStr, min = 1, max = Infinity) {
+  if (!k) return {m: 0, cost: 0};
+  const base = Math.min(k, Math.max(Math.ceil(k / perStr), min)); let best = null;
+  for (let m = base; m <= base + 3; m++) { if (m > base && (k / m < 4 || m > max)) break; const cost = m - base + (k % m ? 4 : k / m % 2 ? .5 : 0); if (!best || cost < best.cost) best = {m, cost}; }
+  return best;
+}
+// Số tấm đề xuất: chẵn, chia đôi được cho hai mặt mái và chia đều được thành chuỗi. Lệch vài tấm so với số tính ra.
+function evenN(raw, perStr) {
+  if (raw < 3) return raw > 0 ? 2 : 0;
+  let best = null;
+  for (let n = Math.ceil(raw / 2) * 2 + 4; n >= Math.max(2, raw - 4); n -= 2) { const k = n / 2, cost = Math.abs(n - raw) + (k % 2 ? 2.5 : 0) + splitStr(k, perStr).cost; if (!best || cost < best.cost) best = {n, cost}; }
+  return best.n;
+}
+// Lưới c cột × r hàng cho k tấm: ưu tiên hình chữ nhật đủ hàng, không được thì hàng cuối bớt đều hai đầu.
+function gridOf(k, f) {
+  let best = {c: 0, r: 0, cost: 0}, first = true;
+  for (let c = Math.min(f.cols, k); c >= 1; c--) { const r = Math.ceil(k / c); if (r > f.rows) break; const gap = r * c - k, cost = r * .5 + (!gap ? 0 : gap > c / 2 ? 10 + gap : gap % 2 ? 4 : 2 + gap * .1); if (first || cost < best.cost) { best = {c, r, cost}; first = false; } }
+  return best;
+}
+function place(L, s, f, n) {           // cả cụm nằm giữa mặt mái, đối xứng qua trục giữa
+  const out = [], {c: cols, r: k} = gridOf(n, f), top = (s + k * f.h + (k - 1) * f.rg) / 2;
+  for (let r = 0; r < f.rows && out.length < n; r++) {
+    const c = Math.min(cols, n - out.length), x0 = (L - (c * f.w + (c - 1) * GAP)) / 2;
+    for (let i = 0; i < c; i++) out.push({u: x0 + i * (f.w + GAP), v: top - (r + 1) * f.h - r * f.rg, w: f.w, h: f.h});
+  }
+  return out;
+}
+const CBS = [16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 320, 400, 500, 630];
+// Dòng cho phép của dây đồng bọc PVC đi trong ống, cách B1, IEC 60364-5-52 (2 dây và 3 dây mang tải).
+const AMP = [[4, 32, 28], [6, 41, 36], [10, 57, 50], [16, 76, 68], [25, 101, 89], [35, 125, 110], [50, 151, 134], [70, 192, 171], [95, 232, 207], [120, 269, 239]];
+function acCable(kw, phase, L, minS) {
+  const I = kw * 1000 / (phase === 3 ? Math.sqrt(3) * 400 : 230), cb = CBS.find(x => x >= 1.25 * I) ?? 630;
+  for (let runs = 1; runs <= 6; runs++) for (const [s, a2, a3] of AMP) {
+    const drop = (phase === 3 ? Math.sqrt(3) : 2) * I / runs * L * 0.0225 / s / (phase === 3 ? 400 : 230) * 100;
+    if (s >= minS && runs * (phase === 3 ? a3 : a2) >= cb && drop <= 1.5) return {I, cb, s, runs, drop};
+  }
+  return {I, cb, s: 120, runs: 6, drop: NaN};
+}
+const up = Math.ceil, more = x => up(x * 1.1 - 1e-9), r100 = x => x < 1e6 ? Math.round(x / 100) * 100 : Math.round(x / 1e3) * 1e3;
+const strMax = (p, phase, v) => Math.floor(Math.min(v ?? (phase === 1 ? 500 : 950), phase === 1 ? 600 : 950) / (p.voc * 1.06));
+// Ít máy nhất, rồi nhỏ nhất, miễn đủ công suất và đủ chỗ cắm chuỗi pin.
+function pickInv(kwp, F, n, p, min = 1) {
+  const t = kwp / 1.35, L = F.kw;
+  for (let units = 1; units <= 60; units++) for (const kw of L) { if (kw * units < t - 1e-9) continue; const ns = at(F.ns, kw); if (ns && Math.max(min, up(n / strMax(p, F.ph, at(F.v, kw)))) > ns * units) continue; return {units, kw}; }
+  return {units: 60, kw: L[L.length - 1]};
+}
+
+// Mỗi tấm pin có hai rail, chia theo chiều dài tấm: cách nhau 1,2 m, phần thừa hai đầu bằng nhau.
+// Tấm đứng thì rail chạy ngang mái, tấm ngang thì rail chạy dọc dốc. Tấm liền nhau dùng chung một thanh.
+const RAIL = 1.2, railGap = len => len >= 2 ? RAIL : len * .5, lift = R => R.roofT === 'bt' ? .12 : .09;
+function railsOf(R) {                    // {f: mặt mái, h: true là chạy ngang, a, b: hai đầu [u, v]}
+  const out = [];
+  R.layout.forEach((l, f) => { const hz = R.f.h >= R.f.w, rows = {};
+    for (const q of l) (rows[(hz ? q.v : q.u).toFixed(2)] ??= []).push(q);
+    for (const k in rows) { const r = rows[k].map(q => hz ? [q.u, q.u + q.w, q.v, q.h] : [q.v, q.v + q.h, q.u, q.w]).sort((a, b) => a[0] - b[0]), run = [];
+      for (const q of r) { const e = run[run.length - 1]; if (e && q[0] - e[1] < .5) e[1] = q[1]; else run.push([...q]); }
+      for (const [a, b, c, len] of run) for (const t of [(len - railGap(len)) / 2, (len + railGap(len)) / 2]) out.push({f, h: hz, a: hz ? [a - .05, c + t] : [c + t, a - .05], b: hz ? [b + .05, c + t] : [c + t, b + .05]}); } });
+  return out;
+}
+// Đếm rail, kẹp, chân đỡ theo mặt bằng thật. Tab Dự toán chưa có mặt bằng thì ước theo số tấm.
+function railCount(n, p, L, f) {
+  const r = L ? railsOf({layout: L, f}) : null, runs = r ? r.length / 2 : up(n / 8), m = r ? r.reduce((t, q) => t + Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]), 0) : 2 * n * (p.b + GAP) + runs * .2;
+  return {runs: Math.round(runs), m, sticks: up(m * 1.05 / 4.2), feet: r ? r.reduce((t, q) => t + up((Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]) - .4) / 1.5) + 1, 0) : up(m / 1.5) + runs * 2};
+}
+// Bảng khối lượng dùng chung cho hai tab, chia tám nhóm như file báo giá mẫu của Domi.
+// Mỗi dòng: g là hạng mục báo giá, id là mã dòng, qty, price; fx là công thức khối lượng khi xuất Excel; j, k là hệ số và giá net.
+// d.B là sổ giá, xem priceOf. Mọi dòng đều có j (hệ số), k (giá net) và price = j × k.
+function bom(d) {
+  const N = d.N, p = d.panel, ac = d.kw * d.units, vn = x => String(+x.toFixed(2)).replace('.', ','), mm = x => String(Math.round(x * 1000)).replace(/(?=\d{3}$)/, '.');
+  const grid = acCable(ac, d.phase, d.dGrid, 10), back = d.batt ? acCable(ac, d.phase, d.dBack, 10) : null, run = d.phase === 3 ? 4 : d.pe ? 2 : 3, peS = [10, 16, 25, 35, 50, 70, 95, 120].find(x => x >= Math.max(10, Math.min(grid.s, 16), grid.s / 2)) ?? 120;
+  const mx = (L, t = 1) => ({qty: more(L) * t, fx: `ROUNDUP(ROUND(${+L}*1.1,4),0)${t > 1 ? '*' + t : ''}`}), dcL = mx(d.dPV, d.strings), gm = mx(d.dGrid, grid.runs), bm = back ? mx(d.dBack, back.runs) : {qty: 0}, pvcRun = up(d.strings / 3), pvc = mx(d.dPV, pvcRun), dcM = dcL.qty, pem = d.pe ? more(d.dGrid) + (back ? more(d.dBack) : 0) : 0;
+  const steel = d.roofT === 'khung' ? up((d.steel ?? d.n * p.a * p.b / ROOFS.khung.use) * 10) / 10 : 0, sz = (r, s = r.s) => `${r.runs > 1 ? r.runs + ' tuyến × ' : ''}${run} × ${s} mm²`, RC = railCount(d.n, p, d.layout, d.f), bn = d.batt ? battUnits(d) : 0, hy = d.batt > 0, sg = (hy ? 6 : 3) * d.units, sb = 2 * d.units;
+  const items = [];
+  // m: hệ số quy đổi từ đơn vị trong sổ giá ra đơn vị của dòng (ví dụ đ/Wp ra đ/tấm).
+  const it = (g, id, name, unit, q, price, note = '', m = 1, gid = id) => { const o = typeof q === 'object' ? q : {qty: q}, c = priceOf(d.B, gid, id, g, price, m); if (o.qty > 0 && c.price > 0) items.push({g, id, gid, m, name, unit, qty: o.qty, fx: o.fx, note, ...c}); };
+  // Một khoản trọn gói trong bảng đơn giá, bóc ra từng dòng theo tỷ lệ giá tham khảo của mỗi dòng.
+  const split = (g, total, rows) => { rows = rows.filter(r => (r[3].qty ?? r[3]) > 0); const s = rows.reduce((t, r) => t + (r[3].qty ?? r[3]) * r[4], 0), f = s ? total / s : 0; for (const [id, name, unit, q, ref, note] of rows) it(g, id, name, unit, q, ref * f, note); };
+  it('panel', 'pv', `Tấm pin ${p.brand} ${p.model} ${p.w} Wp`, 'tấm', d.n, N.pv * p.w, `${mm(p.a)} × ${mm(p.b)} mm`, p.w, 'pv_' + p.key);
+  it('inv', 'inv', `Inverter ${d.inv.name}`, 'bộ', d.units, invPrice(d.inv.fam, d.kw), `${INVT[invType(d.inv.fam)]} ${vn(d.kw)} kW`, 1, `inv_${d.inv.fam}_${d.kw}`);
+  if (hy) it('bess', 'bess', `Pin lưu trữ ${d.bess.name} ${VNk(d.bess.kwh)} kWh`, 'bộ', bn, N.bt * d.bess.kwh, bn > 1 ? `Tổng ${VNk(d.batt)} kWh` : '', d.bess.kwh, 'bess_' + d.bess.key);
+  if (steel) it('frame', 'steel', 'Khung thép hộp mạ kẽm, gia công hàn lắp', 'm²', steel, N.steel, 'Theo diện tích khung, chưa bóc theo cây thép');
+  const foot = {ton: ['foot_ton', 'Chân L và kẹp sóng tôn', RC.feet, 45e3, 'Mỗi 1,5 m rail một chân'], ngoi: ['hook', 'Bộ móc mái ngói inox kèm vít', {qty: d.n * 4, fx: '{pv}*4'}, 130e3, '4 móc/tấm, chờ đo bước mè'], bt: ['foot_bt', 'Chân đỡ và bu lông nở', RC.feet, 70e3, 'Mỗi 1,5 m rail một chân'], khung: ['patU', 'Pat U inox 304 kẹp rail vào hộp thép', RC.feet, 33600, 'Mỗi 1,5 m rail một pat']}[d.roofT];
+  split('frame', N['fr_' + d.roofT] * d.n, [['rail', 'Rail nhôm', 'cây 4,2 m', RC.sticks, 455700, `2 rail/tấm, tổng ${vn(RC.m)} m`], [foot[0], foot[1], 'bộ', foot[2], foot[3], foot[4]], ['mid', 'Kẹp giữa trên rail 30 mm', 'bộ', {qty: Math.max(0, d.n - RC.runs) * 2, fx: `MAX({pv}-${RC.runs},0)*2`}, 12e3, `${RC.runs} dãy, 2 kẹp/khe`], ['end', 'Kẹp biên trên rail 30 mm', 'bộ', {qty: RC.runs * 4, fx: `${RC.runs}*4`}, 12e3, '4 kẹp/dãy'], ['frx', 'Phụ kiện khung, neo và chống thấm', 'gói', 1, 1.5e6 + 60e3 * d.n, '']]);
+  it('tube', 'hdpe', 'Ống xoắn HDPE 40/30', 'm', {qty: gm.qty + bm.qty, fx: gm.fx + (back ? '+' + bm.fx : '')}, N.tube * .5, hy ? 'Tuyến GRID và Backup' : 'Tuyến GRID');
+  split('tube', N.tray, [['tray50', 'Máng cáp 50 × 50 mm', 'm', 1 + 2 * d.units, 48e3, 'Máng ngang dưới tủ và inverter'], ['lid', 'Nắp máng W50', 'm', {qty: 1 + 2 * d.units, fx: '{tray50}'}, 19800, 'Theo chiều dài máng'], ['flex25', 'Ruột gà bọc nhựa, cỡ 25', 'm', {qty: sg / 2, fx: `${sg}*0.5`}, 30960, `${sg} đoạn dưới thiết bị`], ['con25', 'Đầu nối ruột gà ID 25', 'cái', {qty: sg * 2, fx: `${sg}*2`}, 35760, '2 đầu/đoạn'], ['flex40', 'Ruột gà bọc nhựa, cỡ 40', 'm', sb, 54e3, `${sb} đoạn dưới thiết bị`], ['con38', 'Đầu nối ruột gà ID 38', 'cái', {qty: sb * 2, fx: `${sb}*2`}, 71520, '2 đầu/đoạn'], ['rtx', 'Phụ kiện tuyến và vật tư phụ', 'gói', 1, 9e5, 'Vít, kẹp, đầu ống, đầu cốt, nhãn']]);
+  it('tube', 'pvc', 'Ống PVC D25 cho dây DC', 'm', pvc, N.tube * 2 / 3, `${pvcRun} ống, mỗi ống tối đa 3 chuỗi`); it('tube', 'pvcj', 'Nối thẳng PVC D25', 'cái', {qty: Math.max(1, up(pvc.qty / 2) - pvcRun), fx: `MAX(ROUNDUP({pvc}/2,0)-${pvcRun},1)`}, N.tube * 2 / 3, 'Ống cây 2 m');
+  it('dc', 'dcp', 'Cáp DC 4 mm² cực dương', 'm', dcL, N.dc, `${d.strings} chuỗi`); it('dc', 'dcn', 'Cáp DC 4 mm² cực âm', 'm', dcL, N.dc, `${d.strings} chuỗi`); it('dc', 'mc4', 'Đầu nối DC đồng bộ', 'cặp', {qty: d.strings * 2, fx: `${d.strings}*2`}, 25e3, '2 cặp/chuỗi'); if (hy) it('dc', 'batw', 'Dây lực pin lưu trữ ±', 'm', {qty: 2 * bn, fx: `${bn}*2`}, N.batw / 2, '2 cực, tạm tính 50 mm²');
+  const pc = peS === 10 ? '' : 'Quy đổi từ dây 10 mm²', cv = s => s === 10 && run === 4 ? '' : ', giá quy đổi theo tiết diện';
+  it('ac', 'grid', `GRID ${sz(grid)}`, 'm', gm, N.ac / 10 * run * grid.s, 'Tủ tổng đến DB Solar', run * grid.s); if (d.pe) it('ac', 'gpe', `GRID PE 1 × ${peS} mm²`, 'm', mx(d.dGrid), N.pe / 10 * peS, 'PE riêng tuyến GRID', peS);
+  if (back) { it('ac', 'back', `Backup ${sz(back)}`, 'm', bm, N.ac / 10 * run * back.s, 'DB Solar đến tủ ưu tiên', run * back.s); if (d.pe) it('ac', 'bpe', `Backup PE 1 × ${peS} mm²`, 'm', mx(d.dBack), N.pe / 10 * peS, 'PE riêng tuyến Backup', peS); }
+  { const s = acCable(d.kw, d.phase, 2, 10).s, L = (hy ? 4 : 2) * d.units; it('ac', 'acm', `Cáp ${run} × ${s} mm² từ DB đến máy`, 'm', {qty: L, fx: `${hy ? 4 : 2}*${d.units}`}, N.ac / 10 * run * s, hy ? 'GRID và Backup qua máng' : 'GRID qua máng', run * s); if (d.pe) it('ac', 'acmpe', 'PE 10 mm² từ DB đến máy', 'm', {qty: L, fx: '{acm}'}, N.pe, 'PE đi kèm cáp AC', 10); }
+  it('ac', 'ct', 'Dây truyền thông đo đếm', 'm', mx(d.dCT), N.ct, 'Cáp CT, đi ống riêng');
+  it('db', 'db', `Tủ DB Solar ${d.hybrid ? 'hybrid ' : ''}${d.phase} pha ${vn(ac)} kW`, 'bộ', 1, d.phase === 1 ? N.db1 : N.db3 + Math.max(0, ac - 12) * 250e3, `CB ngõ ra ${grid.cb} A, chờ chốt bảo vệ`, 1, `db${d.phase}_${ac <= 15 ? 15 : Math.ceil(ac / 30) * 30}`); if (hy) it('db', 'prio', 'Tủ ưu tiên', 'bộ', 1, N.prio); it('db', 'meas', hy ? `Đo đếm ${d.phase} pha và kết nối BMS` : `Đo đếm ${d.phase} pha`, 'bộ', 1, N.meas, 'Kiểm tra CT và meter đi kèm máy');
+  const cv6 = d.layout ? up(d.faces * d.s + RC.runs * .3 + 3) : up(Math.sqrt(d.n * p.a * p.b) * 1.4 + 4);
+  split('pe', N.earth + N.earthP * d.n, [['cv6', 'Dây liên kết khung CV 6 mm²', 'm', cv6, 40e3, 'Đi cặp cáp DC, nối các rail về DB Solar'], ['l20', 'Đầu nối tiếp địa rail', 'bộ', {qty: RC.runs * 2, fx: `${RC.runs}*2`}, 10950, '1 bộ/thanh rail'], ['leaf', 'Lá tiếp địa khung tấm PV', 'cái', {qty: d.n, fx: '{pv}'}, 1440, '1 lá/tấm'], ['clip', 'Kẹp cáp dưới tấm pin', 'cái', {qty: d.n * 2, fx: '{pv}*2'}, 1430, '2 kẹp/tấm'], ['rod', 'Cọc tiếp địa', 'cây', 1, 3e5, 'Tạm 1 cọc, chờ đo điện trở'], ['box', 'Hộp kiểm tra, mối nối và dây tới cọc', 'gói', 1, 1e6, 'Chờ đo khoảng cách đến cọc'], ['test', 'Đo điện trở và biên bản', 'lần', 1, 8e5, '1 đợt đo điện trở tiếp địa']]);
+  it('work', 'work', 'Lắp đặt tấm, đấu điện và chạy thử', 'kWp', {qty: d.kwp, fx: '{kwp}'}, N.work, 'Tính theo tổng công suất tấm pin');
+  split('ship', N.ship + Math.max(0, d.kwp - 10) * 176e3, [['ship', 'Vận chuyển, giao công trình', 'gói', 1, 3e6, ''], ['lift', 'Nâng hạ thiết bị và an toàn trên mái', 'gói', 1, 3e6, 'Đưa thiết bị lên vị trí lắp đặt']]);
+  it('stand', 'stand', 'Giá đỡ thiết bị', 'bộ', 1, N.stand, hy ? 'Đỡ tủ, inverter và bộ lưu trữ' : 'Đỡ tủ và inverter'); it('other', 'other', 'Khoản khác', 'hệ', 1, N.other);
+  const hd = gm.qty + bm.qty, T = {
+    panel: [p.brand, `Kích thước ${mm(p.a)} × ${mm(p.b)} × 30 mm.`], inv: [d.inv.brand, d.hybrid ? 'Có ngõ ra dự phòng.' : 'Hòa lưới, không dự phòng.'], bess: [d.bess?.brand, 'Cấp điện cho nhóm tải ưu tiên.'],
+    frame: ['Thép mạ kẽm, nhôm', ROOFS[d.roofT].name + '. Hai rail mỗi tấm, kẹp, chân đỡ.' + (steel ? ` Khung sắt ${vn(steel)} m².` : ''), 'Khung và phụ kiện lắp pin'], tube: ['Sino hoặc tương đương', `Ống DC ${pvc.qty} m, ống HDPE ${hd} m, máng và phụ kiện.`, 'Ống luồn và máng điện'],
+    dc: ['Leader, Sunkean', `${dcM * 2} m cáp 4 mm², ${d.strings * 2} cặp đầu nối.${hy ? ' Có dây lực pin lưu trữ.' : ''}`, 'Cáp DC và đầu nối'],
+    ac: ['Cadivi hoặc tương đương', `GRID ${sz(grid)}, ${gm.qty} m.${back ? ` Backup ${sz(back)}, ${bm.qty} m.` : ''}${d.pe ? ` PE ${pem} m.` : ''} Cáp CT ${more(d.dCT)} m.`, 'Cáp AC và tín hiệu'],
+    db: ['Theo cấu hình', `CB ngõ ra ${grid.cb} A, bảo vệ DC, chống sét, đo đếm.`, hy ? 'Tủ DB Solar và tủ ưu tiên' : 'Tủ DB Solar'], pe: ['Theo thiết kế', 'Dây liên kết khung, lá tiếp địa, cọc, hộp kiểm tra, đo điện trở.', 'Tiếp địa và liên kết đẳng thế'],
+    work: ['DOMI Solar', 'Lắp tấm, đấu nối, chạy thử. Tính theo công suất DC.', 'Thiết kế và thi công điện'], ship: ['DOMI Solar', 'Giao tại công trình, đưa thiết bị lên mái.', 'Vận chuyển và nâng hạ'], stand: ['DOMI Solar', 'Đỡ inverter, tủ điện và pin lưu trữ.'], other: ['DOMI Solar', ''],
+  };
+  const quote = Object.keys(T).flatMap(id => { const L = items.filter(i => i.g === id); if (!L.length) return []; const one = L.length === 1, base = one ? L[0].price : L.reduce((t, i) => t + Math.round(i.qty * i.price), 0), own = d.prices?.[id], price = own ?? base, qty = one ? L[0].qty : 1;
+    return [{id, name: T[id][2] ?? L[0].name, note: T[id][1], brand: T[id][0], unit: one ? L[0].unit : 'hệ', qty, base, price, own: own != null && own !== base, sum: Math.round(price * qty)}]; });
+  return {items, quote, total: quote.reduce((t, q) => t + q.sum, 0), grid, back, run, peS, RC, bn, cab: {dc: dcM * 2, grid: gm.qty, back: bm.qty, pe: pem, ct: more(d.dCT)}};
+}
+const VNk = x => String(+x.toFixed(3)).replace('.', ',');
+const battUnits = d => d.bess ? Math.max(1, Math.round(d.batt / d.bess.kwh)) : 0;
+
+// d: {area, faces, len, dir, n, panel, phase, hybrid, kw, units, batt, dPV, dGrid, dBack, dCT, pe, roofT, floors, N, prices}
+// Chọn thiết bị cho cả hai tab, nên cùng một khai báo thì ra cùng một cấu hình.
+// Dòng máy đã chọn phải đúng số pha, và phải có cổng pin nếu hệ có lưu trữ. Không hợp hoặc chưa chọn thì lấy dòng Solis cùng loại.
+function gear(d, kwp, n = 0, faces = 1) {
+  const F = INVS[d.invf], ok = F && F.ph === d.phase && (F.hy || !d.batt), key = ok ? d.invf : autoFam(d.batt > 0 || d.hybrid, d.phase), fam = INVS[key], bk = d.batt > 0 ? BESS[d.bessm] ? d.bessm : autoBess(d.batt, fam) : null, bess = bk && {key: bk, ...BESS[bk]};
+  const batt = bess ? +((BESS[d.bessm] && d.nb || Math.max(1, Math.round(d.batt / bess.kwh))) * bess.kwh).toFixed(3) : 0, own = fam.kw.includes(+d.kw), auto = pickInv(kwp, fam, n, d.panel, faces), kw = own ? +d.kw : auto.kw, units = own ? d.units || 1 : auto.units, ns = at(fam.ns, kw);
+  return {batt, bess, hybrid: !!fam.hy, kw, units, auto, vmax: at(fam.v, kw) ?? null, maxStr: ns ? ns * units : Infinity, ownKw: own, inv: {fam: key, auto: !ok, brand: fam.brand, name: `${fam.brand} ${fam.m(kw)}`, model: fam.m(kw), w3: at(fam.w3, kw), hv: fam.hv, dim0: at(fam.dim0, kw), kg: at(fam.kg, kw), eff: at(fam.eff, kw), ip: at(fam.ip, kw), bh: fam.bh, ns}};
+}
+// Người dùng tự khai báo chuỗi: mỗi chuỗi là một khối r hàng × c cột trên mặt mái f. Xếp từ nóc xuống, trái sang phải, mỗi dãy canh giữa mái.
+// Chuỗi nào không còn chỗ thì ghi vào miss, không vẽ.
+function placeStrs(L, s, f, strs, edge, faces) {
+  const out = Array.from({length: faces}, () => []), miss = [], W = L - 2 * edge + 1e-6;
+  for (let k = 0; k < faces; k++) { const rowsOf = [];
+    strs.forEach((q, i) => { if (Math.min(q.f || 0, faces - 1) !== k) return; const w = q.c * f.w + (q.c - 1) * GAP, h = q.r * f.h + (q.r - 1) * f.rg; if (w > W) { miss.push(i); return; } const last = rowsOf.find(t => t.w + GAP + w <= W); if (last) { last.l.push([i, w, h, q]); last.w += GAP + w; last.h = Math.max(last.h, h); } else rowsOf.push({l: [[i, w, h, q]], w, h}); });
+    let kept = rowsOf, H = () => kept.reduce((t, x) => t + x.h, 0) + (kept.length - 1) * f.rg; while (kept.length && H() > s - 2 * edge + 1e-6) kept.pop().l.forEach(x => miss.push(x[0]));
+    let top = (s + H()) / 2; for (const t of kept) { let u = (L - t.w) / 2; for (const [i, w, , q] of t.l) { for (let a = 0; a < q.r; a++) for (let b = 0; b < q.c; b++) out[k].push({u: u + b * (f.w + GAP), v: top - (a + 1) * f.h - a * f.rg, w: f.w, h: f.h, s: i, k: `${q.id ?? i}:${q.r}x${q.c}:${k}.${a * q.c + b}`}); u += w + GAP; } top -= t.h + f.rg; } }
+  return {layout: out, miss};
+}
+// Chia một mặt mái thành m chuỗi, nối theo từng hàng kiểu chữ chi, ghi số chuỗi vào từng tấm để kéo tấm đi đâu cũng không đổi chuỗi.
+const zigzag = l => { const rows = {}; l.forEach((q, i) => (rows[Math.round(q.v * 5)] ??= []).push(i)); return Object.keys(rows).map(Number).sort((a, b) => b - a).flatMap((k, r) => { const x = rows[k].sort((i, j) => l[i].u - l[j].u); return r % 2 ? x : x.reverse(); }); };
+function tagStrs(l, m, from) { const o = zigzag(l); for (let i = 0; i < m; i++) for (const j of o.slice(Math.round(i * o.length / m), Math.round((i + 1) * o.length / m))) l[j].s = from + i; }
+
+const flatRoof = t => t === 'bt' || t === 'khung';
+function design(d) {
+  const p = d.panel, faces = flatRoof(d.roofT) ? 1 : d.faces, s = d.area / faces / d.len, f = fitFace(d.len, s, p, d.roofT, d.dir, d.edge);
+  // Hai mặt mái chia bằng nhau. Dưới 8 tấm thì dồn một mặt, vì chuỗi quá ngắn không đủ điện áp.
+  const own = d.strs?.length ? placeStrs(d.len, s, f, d.strs, d.edge ?? EDGE, faces) : null, max = f.max * faces, used = own ? own.layout.filter(l => l.length).length || 1 : faces === 2 && (d.n >= 8 || d.n > f.max) ? 2 : 1, want = Math.floor(d.n / used), cap = Math.min(want, f.max); let each = cap;
+  if (!own && want > f.max && cap > 1) {        // mái không đủ chỗ: được bớt tối đa 3 tấm mỗi mặt để số tấm chẵn, chuỗi đều
+    const ps = strMax(p, d.phase, gear(d, cap * used * p.w / 1000, cap * used, used).vmax), score = q => (cap - q) * 1.5 + gridOf(q, f).cost + splitStr(q, ps).cost + (q * used % 2 ? 5 : 0);
+    for (let q = cap - 1; q >= Math.max(1, cap - 3); q--) if (score(q) < score(each)) each = q;
+  }
+  const onFace = own ? own.layout.map(l => l.length) : Array.from({length: faces}, (_, i) => i < used ? each : 0), n = onFace.reduce((a, b) => a + b, 0), kwp = n * p.w / 1000;
+  const layout = own ? own.layout : onFace.map(k => place(d.len, s, f, k)), g = gear(d, kwp, n, own ? new Set(own.layout.flat().map(q => q.s)).size || 1 : used), {kw, units, inv, vmax} = g; d = {...d, ...g};
+  const ac = kw * units, voc = p.voc * 1.06, perStr = strMax(p, d.phase, vmax);
+  // Mỗi mặt mái một hướng nắng nên không nối chung chuỗi.
+  const perFace = own ? layout.map(l => new Set(l.map(q => q.s)).size) : onFace.map(k => splitStr(k, perStr, up(units / used), Math.floor(g.maxStr / used)).m);
+  if (!own) layout.reduce((from, l, i) => { tagStrs(l, perFace[i], from); return from + perFace[i]; }, 0);
+  const count = {}; for (const q of layout.flat()) count[q.s] = (count[q.s] ?? 0) + 1; const sizes = Object.values(count), evenStr = sizes.every(x => x === sizes[0]);
+  const strings = perFace.reduce((a, b) => a + b, 0), strLen = Math.max(0, ...sizes);
+  const steel = d.roofT === 'khung' ? n * p.a * p.b / ROOFS.khung.use : 0;
+  const b = bom({...d, inv, n, kwp, kw, units, strings, steel, layout, f, s, faces}), pe = d.pe;
+  const rows = layout.reduce((t, l) => t + new Set(l.map(q => q.v)).size, 0), tx = r => `${r.runs > 1 ? r.runs + ' tuyến × ' : ''}${b.run} sợi × ${r.s} mm²`;
+  const cables = [
+    ['Cáp DC: đầu chuỗi pin tới cụm inverter', `${strings} chuỗi × 2 dây × 4 mm²`, b.cab.dc],
+    ['Cáp AC GRID: cụm inverter tới tủ tổng', tx(b.grid), b.cab.grid],
+    ...(b.back ? [['Cáp AC Backup: cụm inverter tới tủ ưu tiên', tx(b.back), b.cab.back]] : []),
+    ...(pe ? [['Dây PE đi riêng', `1 × ${b.peS} mm²`, b.cab.pe]] : []),
+    ['Cáp CT, tín hiệu đo đếm', 'cáp tín hiệu chống nhiễu', b.cab.ct],
+  ];
+  return {...d, ...b, edge: d.edge ?? EDGE, inv, vmax, faces, s, f, max, n, kwp, onFace, perFace, layout, kw, units, ac, ratio: ac ? kwp / ac : 0, sizes, miss: own?.miss ?? [], strings, strLen, evenStr, perStr, vocCold: strLen * voc, cables, rows};
+}
+if (typeof module !== 'undefined') module.exports = {INVS, BESS, invType, priceOf, pvPrice, btPrice, ivPrice, PVOUT, NORM, INVK, INVT, invPrice, invKey, MARKET, ROOFS, PANELS, estimate, year, cash, design, bom, market, kwhOf, billOf, homeBill, fitFace, acCable, irr, railsOf, battAdvice, strMax, EDGE, lift, railGap, zigzag};

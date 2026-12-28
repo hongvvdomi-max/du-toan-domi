@@ -1,0 +1,323 @@
+// Khung nhìn 3D: dựng từ số liệu của model.js, mỗi đối tượng là một component Domi có mã và tag riêng.
+'use strict';
+const TAGS = [
+  ['nha', 'Nhà và mái', '#b9bfc4'], ['pv', 'Tấm pin', '#1d3f73'], ['rail', 'Rail, khung đỡ', '#8f9aa3'], ['inv', 'Inverter', '#005bac'], ['tu', 'Tủ điện', '#ff6b00'],
+  ['bess', 'Pin lưu trữ', '#6b7785'], ['mang', 'Máng cáp', '#a6b1b9'], ['dc', 'Cáp DC', LOOK.dc], ['grid', 'Cáp AC GRID', LOOK.grid], ['back', 'Cáp AC Backup', LOOK.back], ['ct', 'Cáp CT, BMS', LOOK.ct], ['pe', 'Tiếp địa', LOOK.pe], ['luoi', 'Công tơ, điện lưới', LOOK.luoi], ['nt', 'Đèn, nội thất', '#e8c26a'],
+];
+
+const SCENES = [['all', 'Tổng thể'], ['plan', 'Mặt bằng mái'], ['xray', 'Đường dây'], ['inv', 'Cụm inverter'], ['main', 'Tủ Tổng']];
+const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
+let libs3; const load3 = () => libs3 ??= loadScript('three.min.js').then(() => loadScript('OrbitControls.js'));
+
+function View3D(stage, on) {
+  const T3 = THREE, V3 = (...a) => new T3.Vector3(...a), hex = h => new T3.Color(h).convertSRGBToLinear();
+  const gl = new T3.WebGLRenderer({antialias: true, alpha: true, preserveDrawingBuffer: false});
+  gl.outputEncoding = T3.sRGBEncoding; gl.shadowMap.enabled = true; gl.shadowMap.type = T3.PCFSoftShadowMap;
+  const canvas = gl.domElement, scene = new T3.Scene(), cam = new T3.PerspectiveCamera(32, 1, .1, 4000); cam.up.set(0, 0, 1);
+  canvas.tabIndex = 0; canvas.setAttribute('role', 'application'); canvas.setAttribute('aria-label', 'Mô hình 3D. Phím mũi tên để xoay, cộng trừ để phóng to thu nhỏ. Khi đã chọn một thiết bị, phím mũi tên dời thiết bị đó, phím Esc để thôi chọn.');
+  stage.prepend(canvas); const labels = stage.querySelector('.v3-labels'), lead = stage.querySelector('.v3-lead path');
+  const ctl = new T3.OrbitControls(cam, canvas); ctl.maxPolarAngle = Math.PI; ctl.minDistance = .3; ctl.maxDistance = 1500; ctl.mouseButtons.MIDDLE = T3.MOUSE.ROTATE; ctl.screenSpacePanning = true; ctl.addEventListener('change', () => draw());
+  scene.add(new T3.HemisphereLight(0xffffff, 0xcfd0cc, .8)); const sun = new T3.DirectionalLight(0xfffaf2, .55); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .02; scene.add(sun, sun.target);
+  let R, V, G, D = [], T = [], root, parts = {}, picks = [], sel = null, xray = false, hide = new Set(), byStr = false, mark = null, color, current = 'all', labelMode = 1, shape = '', anim = 0;
+
+  // ----- Vật liệu -----
+  const mats = {}, mat = (h, o = {}) => mats[h + JSON.stringify(o)] ??= new T3.MeshStandardMaterial({color: hex(h), roughness: .75, metalness: 0, ...o});
+  const tex = (w, h, f, rep) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new T3.CanvasTexture(c); t.encoding = T3.sRGBEncoding; t.anisotropy = 8; if (rep) t.wrapS = t.wrapT = T3.RepeatWrapping; return t; };
+  const cell = tex(256, 512, (g, w, h) => { g.fillStyle = '#dfe6ee'; g.fillRect(0, 0, w, h); g.fillStyle = '#14305c'; g.fillRect(4, 4, w - 8, h - 8); g.strokeStyle = '#5f7fae'; g.lineWidth = 1.4; g.beginPath(); for (let i = 1; i < 6; i++) { const x = 4 + (w - 8) * i / 6; g.moveTo(x, 4); g.lineTo(x, h - 4); } for (let i = 1; i < 24; i++) { const y = 4 + (h - 8) * i / 24; g.moveTo(4, y); g.lineTo(w - 4, y); } g.stroke(); g.strokeStyle = '#c3d0e2'; g.lineWidth = 4; g.beginPath(); g.moveTo(4, h / 2); g.lineTo(w - 4, h / 2); g.stroke(); });
+  const ribs = tex(128, 8, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); for (let i = 0; i < 4; i++) { const x = i * 32; g.fillStyle = '#c9c9c9'; g.fillRect(x + 20, 0, 4, h); g.fillStyle = '#ececec'; g.fillRect(x + 8, 0, 3, h); } }, true);
+  const tiles = tex(128, 128, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); for (let r = 0; r < 4; r++) for (let c = -1; c < 5; c++) { const x = c * 32 + (r % 2) * 16, y = r * 32; const q = g.createLinearGradient(x, 0, x + 32, 0); q.addColorStop(0, '#c8c8c8'); q.addColorStop(.4, '#fff'); q.addColorStop(1, '#d6d6d6'); g.fillStyle = q; g.fillRect(x, y, 32, 32); g.fillStyle = '#9d9d9d'; g.fillRect(x, y + 28, 32, 4); } }, true);
+  const fade = tex(256, 256, (g, w) => { const q = g.createRadialGradient(w / 2, w / 2, w * .2, w / 2, w / 2, w / 2); q.addColorStop(0, '#fff'); q.addColorStop(1, '#000'); g.fillStyle = q; g.fillRect(0, 0, w, w); }), ground = new T3.MeshStandardMaterial({color: hex('#d3d6d2'), roughness: 1, transparent: true, alphaMap: fade, depthWrite: false});
+  const edgeMat = new T3.LineBasicMaterial({color: hex('#5b5348'), transparent: true, opacity: .55});
+  const edgeSoft = new T3.LineBasicMaterial({color: hex('#5b5348'), transparent: true, opacity: .3, depthWrite: false});
+  // ----- Khối cơ bản -----
+  const box = (w, d, h, x = 0, y = 0, z = 0) => { const g = new T3.BoxGeometry(w, d, h); g.translate(x, y, z + h / 2); return g; };
+  const quad = (p, uv) => { const g = new T3.BufferGeometry(); g.setAttribute('position', new T3.Float32BufferAttribute(p.flat(), 3)); if (uv) g.setAttribute('uv', new T3.Float32BufferAttribute(uv.flat(), 2)); const ix = []; for (let i = 1; i < p.length - 1; i++) ix.push(0, i, i + 1); g.setIndex(ix); g.computeVertexNormals(); return g; };
+  const add = (tag, geo, m, o = {}) => { const e = new T3.Mesh(geo, m); e.castShadow = o.cast !== false; e.receiveShadow = true; (o.to ?? group(tag)).add(e); if (o.edge) (o.to ?? group(tag)).add(new T3.LineSegments(new T3.EdgesGeometry(geo, 25), edgeMat)); return e; };
+  const group = tag => { if (!parts[tag]) { parts[tag] = new T3.Group(); parts[tag].userData.tag = tag; root.add(parts[tag]); } return parts[tag]; };
+  function many(tag, geo, m, list) {     // list: ma trận
+    if (!list.length) return null; const e = new T3.InstancedMesh(geo, m, list.length); list.forEach((q, i) => e.setMatrixAt(i, q)); e.castShadow = e.receiveShadow = true; e.frustumCulled = false; group(tag).add(e); return e;
+  }
+  const bar = (a, b, w, h, up = V3(0, 0, 1)) => { const A = V3(...a), B = V3(...b), x = B.clone().sub(A), len = x.length(); x.normalize(); const y = up.clone().cross(x); if (y.lengthSq() < 1e-6) y.set(0, 1, 0); y.normalize(); const z = x.clone().cross(y), m = new T3.Matrix4().makeBasis(x.multiplyScalar(len), y.multiplyScalar(w), z.multiplyScalar(h)); m.setPosition(A.add(B).multiplyScalar(.5)); return m; };
+  const unit = new T3.BoxGeometry(1, 1, 1);
+  function tube(paths, r, slim) {
+    const pos = [], nor = [], ix = [], put = (g, m) => { const b = pos.length / 3; g.applyMatrix4(m); pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); for (const i of g.index.array) ix.push(i + b); g.dispose(); };
+    const sg = slim ? 5 : 10; for (const pts of paths) pts.forEach((p, i) => { const P = V3(...p); put(new T3.SphereGeometry(r, sg, slim ? 4 : 8), new T3.Matrix4().setPosition(P)); if (!i) return; const Q = V3(...pts[i - 1]), d = P.clone().sub(Q), len = d.length(); if (len < 1e-5) return; const m = new T3.Matrix4().makeRotationFromQuaternion(new T3.Quaternion().setFromUnitVectors(V3(0, 1, 0), d.normalize())); m.setPosition(P.add(Q).multiplyScalar(.5)); put(new T3.CylinderGeometry(r, r, len, sg, 1), m); });
+    const g = new T3.BufferGeometry(); g.setAttribute('position', new T3.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T3.Float32BufferAttribute(nor, 3)); g.setIndex(ix); return g;
+  }
+
+  // ----- Component Domi: gốc ở giữa đáy, mặt trước hướng ra khỏi tường (y âm) -----
+  const textMat = {}, textPlate = (s, light) => textMat[s] ??= new T3.MeshBasicMaterial({transparent: true, map: tex(512, 128, (g, w, h) => { g.fillStyle = light ? '#ffffff' : '#222b31'; g.font = '700 84px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s, w / 2, h / 2, w - 20); })});
+  const plate = (to, s, w, z, y, light) => { const g = new T3.PlaneGeometry(w, w / 4); g.rotateX(Math.PI / 2); g.translate(0, y, z); const m = new T3.Mesh(g, textPlate(s, light)); to.add(m); };
+  const lamp = (to, x, y, z, r, h) => { const g = new T3.CylinderGeometry(r, r, .012, 16); g.translate(x, y, z); add(0, g, mat(h, {roughness: .4}), {to}); };
+  function component(q) {
+    const o = new T3.Group(), [w, h, d] = q.w3, y0 = -d - .02;
+    add(0, box(w * .8, .03, h * .12, 0, -.012, h * .7), mat('#2c3e50'), {to: o});
+    if (q.kind === 'inv') {
+      add(0, box(w, d, h, 0, -d / 2 - .02), mat('#005bac', {roughness: .5}), {to: o, edge: 1}); add(0, box(w * .95, .012, h * .95, 0, y0 - .006, h * .025), mat('#ffffff', {roughness: .45}), {to: o, edge: 1});
+      add(0, box(w * .3, .008, h * .11, 0, y0 - .015, h * .52), mat('#11191e', {roughness: .2}), {to: o}); lamp(o, -.03, y0 - .012, h * .67, .006, '#51b75b'); lamp(o, 0, y0 - .012, h * .67, .006, '#50665a'); lamp(o, .03, y0 - .012, h * .67, .006, '#50665a');
+      plate(o, 'INVERTER', w * .62, h * .82, y0 - .014);
+      for (let i = 0; i < 6; i++) { const g = new T3.CylinderGeometry(.013, .013, .035, 12); g.rotateX(Math.PI / 2); g.translate(w * (-.32 + i * .128), -d * .55, -.0175); add(0, g, mat('#20262b'), {to: o}); }
+    } else if (q.kind === 'cab') {
+      add(0, box(w, d, h, 0, -d / 2 - .02), mat(LOOK.cab[q.id], {roughness: .5}), {to: o, edge: 1}); add(0, box(w * .94, .012, h * .94, 0, y0 - .006, h * .03), mat(LOOK.cab[q.id], {roughness: .45}), {to: o, edge: 1});
+      ['#c62e32', '#e6ad20', '#149251'].forEach((c, i) => lamp(o, w * (-.2 + .2 * i), y0 - .016, h * .84, .014, c));
+      add(0, box(.018, .02, h * .13, w * .38, y0 - .02, h * .42), mat('#353f46'), {to: o}); plate(o, {db: 'DB SOLAR', main: 'TỦ TỔNG', prio: 'TỦ ƯU TIÊN'}[q.id], w * .74, h * .66, y0 - .014, q.id !== 'db');
+    } else if (q.kind === 'meter') {
+      add(0, box(w, d, h, 0, -d / 2 - .02), mat('#d6dade', {roughness: .5}), {to: o, edge: 1}); add(0, box(w * .7, .01, h * .3, 0, y0 - .005, h * .56), mat('#16222c', {roughness: .2}), {to: o}); plate(o, 'CÔNG TƠ', w * .86, h * .34, y0 - .006);
+    } else {
+      add(0, box(w, d, h, 0, -d / 2 - .02), mat('#e7e9ea', {roughness: .5}), {to: o, edge: 1}); add(0, box(w * .94, .01, h * .2, 0, y0 - .005, h * .76), mat('#102541'), {to: o}); add(0, box(w * .4, .012, .02, 0, y0 - .012, h * .7), mat('#ffbc51', {emissive: hex('#7a5210')}), {to: o}); plate(o, 'BESS', w * .8, h * .5, y0 - .006);
+    }
+    if (q.kind === 'bess') {               // sàn đỡ khi pin đặt trên cao
+      const s = new T3.Group(), st = mat('#2c3e50', {roughness: .5}), D1 = d + .14; add(0, box(w + .16, D1, .05, 0, -D1 / 2, -.05), st, {to: s, edge: 1});
+      for (const x of [-w / 2, w / 2]) { add(0, box(.05, .05, .5, x, -.025, -.55), st, {to: s}); const m = new T3.Mesh(unit, st); m.applyMatrix4(bar([x, -.03, -.52], [x, -D1 + .04, -.06], .04, .04)); s.add(m); } o.userData.shelf = s; o.add(s);
+    }
+    o.traverse(e => { if (e.isMesh) { e.userData.dev = q.id; picks.push(e); } }); return o;
+  }
+  const seat = (o, q) => { if (o.userData.shelf) o.userData.shelf.visible = q.z > .25; const [x, y, z] = G.wall(q.w, q.u, q.z); o.position.set(x, y, z); o.rotation.z = q.w * Math.PI / 2; };
+
+  // ----- Nhà -----
+  const nearWall = (r, w) => { const rect = [];                    // phần tường đã có thiết bị hoặc dây
+    for (const q of D) if (q.w === w) rect.push([q.u - q.w3[0] / 2, q.u + q.w3[0] / 2, q.z, q.z + q.w3[1]]);
+    const on = p => { const d = w === 0 ? -p[1] : w === 1 ? p[0] - G.L : w === 2 ? p[1] - G.W : -p[0]; return d > -.02 && d < .3 ? (w === 0 ? p[0] : w === 1 ? p[1] : w === 2 ? G.L - p[0] : G.W - p[1]) : null; };
+    for (const t of T) if (t.id !== 'pe') for (const {p} of t.runs) for (let i = 1; i < p.length; i++) { const a = on(p[i - 1]), b = on(p[i]); if (a != null && b != null) rect.push([Math.min(a, b), Math.max(a, b), Math.min(p[i][2], p[i - 1][2]), Math.max(p[i][2], p[i - 1][2])]); }
+    return rect.some(q => q[0] < r[1] + .12 && q[1] > r[0] - .12 && q[2] < r[3] + .12 && q[3] > r[2] - .12); };
+  function house() {
+    const {L, W, H, fh, rise, flat, top} = G, two = R.faces === 2, wl = mat(LOOK.wall, {side: T3.DoubleSide}), back = two || flat ? H : H + rise, right = flat ? [[0, 0], [W, 0], [W, H], [0, H]] : two ? [[0, 0], [W, 0], [W, H], [W / 2, H + rise], [0, H]] : [[0, 0], [W, 0], [W, H + rise], [0, H]];
+    const w = (p) => add('nha', quad(p), wl, {edge: 1});
+    w([[0, 0, 0], [L, 0, 0], [L, 0, H], [0, 0, H]]); w(right.map(([y, z]) => [L, y, z])); w([[L, W, 0], [0, W, 0], [0, W, back], [L, W, back]]); w(right.map(([y, z]) => [0, y, z]).reverse());
+    for (let f = 1; f < R.floors; f++) add('nha', box(L - .1, W - .1, .12, L / 2, W / 2, f * fh - .12), mat('#d9d0bf'), {edge: 1});
+    add('nha', box(L + .5, W + .5, .12, L / 2, W / 2, -.12), mat('#c9c4b8'));
+    openings();
+    if (flat) {
+      add('nha', box(L, W, .15, L / 2, W / 2, H - .15), mat(color), {edge: 1});
+      const lip = mat(tint(LOOK.wall, .96)), hL = G.leg >= 1.2 ? .9 : .25;      // tường lan can
+      for (const [a, b, c, d] of [[L + .12, .12, L / 2, 0], [L + .12, .12, L / 2, W], [.12, W, 0, W / 2], [.12, W, L, W / 2]]) add('nha', box(a, b, hL, c, d, H), lip, {edge: 1});
+    } else {
+      const map = R.roofT === 'ton' ? ribs : tiles, rm = mats['roof' + R.roofT + color] ??= new T3.MeshStandardMaterial({color: hex(color), map, side: T3.DoubleSide, roughness: .7}), k = R.roofT === 'ton' ? 1 : 1.2;
+      for (let f = 0; f < R.faces; f++) { const p = [[0, 0], [L, 0], [L, G.s], [0, G.s]].map(([u, v]) => G.roof(f, u, v, .012)); add('nha', quad(f ? p.reverse() : p, f ? [[0, G.s / k], [L / k, G.s / k], [L / k, 0], [0, 0]] : [[0, 0], [L / k, 0], [L / k, G.s / k], [0, G.s / k]]), rm, {edge: 1}); }
+      if (two) add('nha', box(L, .22, .05, L / 2, W / 2, H + rise - .02), mat(tint(color, .85)));
+    }
+  }
+  function openings() {
+    const old = parts.nha.userData.op; if (old) { parts.nha.remove(old); old.traverse(e => e.geometry?.dispose()); } const o = new T3.Group(); parts.nha.userData.op = o; parts.nha.add(o);
+    const glass = mat('#c4d6d6', {roughness: .25}), fr = mat('#fbf8f1'), put = (w, u, z, b, h, m = glass) => { if (u - b / 2 < .15 || u + b / 2 > G.len[w] - .15 || nearWall([u - b / 2, u + b / 2, z, z + h], w)) return; const [x, y] = G.wall(w, u, 0), g1 = box(b + .12, .05, h + .12, 0, -.01, -.06), g2 = box(b, .03, h, 0, -.035), hold = new T3.Group(); add(0, g1, fr, {to: hold, edge: 1}); add(0, g2, m, {to: hold}); if (m === glass && b < 2) add(0, box(.05, .02, h, 0, -.05), fr, {to: hold}); hold.position.set(x, y, z); hold.rotation.z = w * Math.PI / 2; o.add(hold); };
+    for (let w = 0; w < 4; w++) { const n = Math.max(1, Math.min(12, Math.floor(G.len[w] / 3.2)));
+      for (let f = 0; f < R.floors; f++) for (let i = 0; i < n; i++) { const c = G.len[w] * (i + .5) / n, z = f * G.fh;
+        if (R.type === 'prod') { if (w === 0 && i === n >> 1) put(w, c, 0, 3, 3.8, mat('#a9a194')); else put(w, c, G.fh * .68, 2.2, 1.1); }
+        else if (w === 0 && f === 0) R.type === 'biz' ? put(w, c, .1, 2.5, 2.5) : i ? put(w, c, 1, 1.3, 1.3) : put(w, c, .02, 1.2, 2.25, mat('#8a6a4b'));
+        else put(w, c, z + 1, 1.3, 1.3); } }
+  }
+
+  // ----- Đèn và nội thất: chỉ thấy khi nhà trong suốt, vẽ rất nhạt để hệ điện vẫn là chính -----
+  const halo = tex(128, 128, (g, w) => { const q = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); q.addColorStop(0, 'rgba(255,206,110,.85)'); q.addColorStop(.35, 'rgba(255,214,130,.35)'); q.addColorStop(1, 'rgba(255,220,150,0)'); g.fillStyle = q; g.fillRect(0, 0, w, w); });
+  const soft = {wood: '#a88b63', cloth: '#7f93a8', white: '#8fa3b3', green: '#7fa084'}, seen = {}, softMat = k => seen[k] ??= new T3.MeshBasicMaterial({color: hex(soft[k]), transparent: true, opacity: .13, depthWrite: false}), softEdge = new T3.LineBasicMaterial({color: hex('#6b6457'), transparent: true, opacity: .3, depthWrite: false}), bulb = new T3.MeshBasicMaterial({color: hex('#ffd27a'), transparent: true, opacity: .95}), glow = new T3.SpriteMaterial({map: halo, transparent: true, opacity: .6, depthWrite: false}), pool = new T3.MeshBasicMaterial({map: halo, transparent: true, opacity: .38, depthWrite: false});
+  function interior() {
+    const {L, W, fh} = G, by = {}, lamps = [], small = Math.min(1, L / 5.5, W / 6.5), c = Math.max(.55, small), put = (k, x, y, z, w, d, h) => { if (x - w / 2 > .06 && x + w / 2 < L - .06 && y - d / 2 > .06 && y + d / 2 < W - .06) (by[k] ??= []).push([x, y, z + h / 2, w, d, h]); };
+    const ac = (x, y, z, deep) => { put('white', x, y, z, deep ? .24 : .9 * c, deep ? .9 * c : .24, .3); };
+    for (let f = 0; f < R.floors; f++) { const z = f * fh + .01, top = (f + 1) * fh - .16;
+      const nx = Math.max(1, Math.min(5, Math.round(L / (R.type === 'prod' ? 7 : 4)))), ny = Math.max(1, Math.min(R.type === 'home' ? 2 : 4, Math.round(W / (R.type === 'prod' ? 7 : 4)))); for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) lamps.push([L * (i + .5) / nx, W * (j + .5) / ny, top - (R.type === 'prod' ? 1 : .22), z]);
+      if (R.type === 'prod') { const a = Math.max(1, Math.min(7, Math.floor(L / 5))), b = Math.max(1, Math.min(4, Math.floor(W / 5))); for (let i = 0; i < a; i++) for (let j = 0; j < b; j++) { const x = L * (i + .5) / a, y = W * (j + .5) / b; put('cloth', x, y, z, 2.4, 1.4, 1.3); put('white', x + .7, y, z + 1.3, .8, 1.1, .6); } continue; }
+      if (R.type === 'biz') { const a = Math.max(1, Math.min(7, Math.floor(L / 2.4))), b = Math.max(1, Math.min(5, Math.floor(W / 2.6))); for (let i = 0; i < a; i++) for (let j = 0; j < b; j++) { const x = L * (i + .5) / a, y = W * (j + .5) / b; put('wood', x, y, z, 1.4, .7, .74); put('white', x, y + .15, z + .74, .6, .06, .38); put('cloth', x, y - .65, z, .5, .5, .85); } for (let i = 0; i < Math.max(1, Math.round(L / 6)); i++) put('white', L * (i + .5) / Math.max(1, Math.round(L / 6)), W / 2, top - .14, .85, .85, .14); continue; }
+      if (!f) { const kx = L * .34, kl = Math.min(L * .5, 3.2);                    // trệt: phòng khách phía trước, bếp và bàn ăn phía sau
+        put('cloth', L * .3, W * .1 + 1.9 * c, z, 2 * c, .85 * c, .42); put('cloth', L * .3, W * .1 + 2.25 * c, z + .42, 2 * c, .2, .4); put('wood', L * .3, W * .1 + 1 * c, z, 1.1 * c, .55 * c, .4); put('wood', L * .3, .35, z, 1.7 * c, .38, .45); put('white', L * .3, .3, z + .55, 1.25 * c, .06, .7);
+        put('wood', kx, W - .42, z, kl, .6, .85); put('white', kx, W - .3, z + 1.5, kl, .34, .65); put('white', kx + kl / 2 + .42, W - .45, z, .65, .65, 1.75); put('green', kx - kl * .2, W - .42, z + .85, .55, .42, .04);
+        const tx = L * .56, ty = W - .9 - 1.5 * c; put('wood', tx, ty, z + .7, 1.5 * c, .85 * c, .05); put('wood', tx, ty, z, .3, .3, .7); for (const [a, b] of [[-.4, -.7], [.4, -.7], [-.4, .7], [.4, .7]]) put('cloth', tx + a * c, ty + b * c, z, .42 * c, .42 * c, .85);
+        ac(.24, W * .3, z + 2.45, true);
+      } else for (const [x, y, s] of [[L * .3, W * .24, 1], [L * .62, W * .76, -1]]) { put('wood', x, y, z, 1.65 * c, 2 * c, .3); put('cloth', x, y, z + .3, 1.6 * c, 1.95 * c, .2); put('white', x, y + s * .78 * c, z + .5, 1.3 * c, .35, .1); put('wood', x, y + s * 1.06 * c, z, 1.75 * c, .08, .95); put('wood', x + 1.25 * c, y + s * .8 * c, z, .45, .42, .5); ac(.24, y, z + 2.45, true); }
+    }
+    const P = new T3.Matrix4(), lines = [], e0 = new T3.EdgesGeometry(unit).attributes.position.array;
+    for (const k in by) { const e = many('nt', unit, softMat(k), by[k].map(([x, y, z, w, d, h]) => { for (let i = 0; i < e0.length; i += 3) lines.push(x + e0[i] * w, y + e0[i + 1] * d, z + e0[i + 2] * h); return new T3.Matrix4().makeScale(w, d, h).setPosition(x, y, z); })); e.castShadow = e.receiveShadow = false; }
+    const lg = new T3.BufferGeometry(); lg.setAttribute('position', new T3.Float32BufferAttribute(lines, 3)); group('nt').add(new T3.LineSegments(lg, softEdge));
+    const sz = R.type === 'prod' ? 1.6 : 1, a = many('nt', new T3.SphereGeometry(.07 * sz, 12, 8), bulb, lamps.map(([x, y, z]) => new T3.Matrix4().setPosition(x, y, z))), b = many('nt', new T3.PlaneGeometry(1, 1), pool, lamps.map(([x, y, , z]) => new T3.Matrix4().makeScale(3.2 * sz, 3.2 * sz, 1).setPosition(x, y, z + .02))); a.castShadow = a.receiveShadow = b.castShadow = b.receiveShadow = false;
+    for (const [x, y, z] of lamps) { const s = new T3.Sprite(glow); s.position.set(x, y, z); s.scale.setScalar(1.5 * sz); group('nt').add(s); }
+    group('nt').traverse(e => { e.renderOrder = 2; });
+  }
+
+  // ----- Tấm pin, rail -----
+  let pvIndex = [], pvMesh = [];
+  const pvMatrix = (f, u, v, h, w, l) => { const O = V3(...G.roof(f, u, v, h)), X = V3(...G.roof(f, u + 1, v, h)).sub(O), Y = V3(...G.roof(f, u, v + 1, h)).sub(O), Z = X.clone().cross(Y); if (Z.z < 0) { O.add(X.clone().multiplyScalar(w)); X.negate(); Z.negate(); } const m = new T3.Matrix4().makeBasis(X.multiplyScalar(w), Y.multiplyScalar(l), Z); m.setPosition(O); return m; };
+  function panels() {
+    for (const e of pvMesh) { e?.parent?.remove(e); if (e && e.geometry !== unit) e.geometry.dispose(); picks = picks.filter(p => p !== e); } pvIndex = []; const m = [], rails = [], legs = [], h = lift(R), upr = R.f.w <= R.f.h;
+    R.layout.forEach((l, f) => { l.forEach((q, i) => { pvIndex.push([f, i]); m.push(pvMatrix(f, q.u, q.v, h, q.w, q.h)); }); });
+    const foot = R.roofT === 'khung' ? .02 : R.roofT === 'bt' ? -.34 : -.1;
+    for (const {f, a, b} of railsOf(R)) { const len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil((len - .4) / 1.5)); rails.push(bar(G.roof(f, ...a, h - .025), G.roof(f, ...b, h - .025), .04, .04));
+      for (let i = 0; i <= n; i++) { const t = (.2 + (len - .4) * i / n) / len, u = a[0] + (b[0] - a[0]) * t, v = a[1] + (b[1] - a[1]) * t; legs.push(bar(G.roof(f, u, v, foot), G.roof(f, u, v, h - .04), .05, .05)); } }
+    const g = new T3.BoxGeometry(1, 1, .03); g.translate(.5, .5, .015); const face = new T3.PlaneGeometry(1, 1); face.translate(.5, .5, .032); if (!upr) { const a = face.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, a.getY(i), a.getX(i)); }
+    const al = mat('#c9d0d6', {metalness: .3, roughness: .45}), gm = mats.cell ??= new T3.MeshStandardMaterial({map: cell, roughness: .28, metalness: .05});
+    pvMesh = [many('pv', g, al, m), many('pv', face, gm, m), many('rail', unit, mat('#aeb8c0', {metalness: .4, roughness: .45}), rails), many('rail', unit, mat('#7f8a93', {metalness: .3}), legs), ...steel()]; for (const e of pvMesh.slice(0, 2)) if (e) picks.push(e);
+  }
+
+  // Khung thép: mỗi loại thanh một màu xám riêng để không lẫn với màu dây điện.
+  function steel() {
+    const by = {}, W3 = {keo: [.05, .1], cot: [.08, .08], xago: [.05, .05], giang: [.045, .045], chong: [.04, .04]}, C = {keo: '#5a646d', cot: '#5a646d', xago: '#99a5ae', giang: '#77848f', chong: '#77848f'}, F = frameOf(R, G);
+    for (const b of F.bars) (by[b.k] ??= []).push(bar(b.a, b.b, ...W3[b.k])); const plates = F.bars.filter(b => b.k === 'cot').map(b => new T3.Matrix4().makeScale(.2, .2, .012).setPosition(b.a[0], b.a[1], b.a[2] + .006));
+    return [...Object.entries(by).map(([k, l]) => many('rail', unit, mat(C[k], {metalness: .3, roughness: .5}), l)), ...(plates.length ? [many('rail', unit, mat('#4a535b', {metalness: .3}), plates)] : [])];
+  }
+
+  // ----- Dây và máng -----
+  let wires = []; const thru = {};
+  function cables() {
+    for (const e of wires) { e.parent.remove(e); e.geometry !== unit && e.geometry.dispose(); picks = picks.filter(p => p !== e); } wires = [];
+    const size = Math.max(G.L, G.W), big = Math.min(1.6, Math.max(1, size / 14)), tray = [];
+    for (const t of T) { const by = {}; for (const r of t.runs) (by[r.c] ??= []).push(r.p);
+      for (const c in by) { const h = LOOK[c], fine = c === 'link', field = t.tray, r = (field ? .019 : t.inner || t.tag === 'dc' || t.tag === 'pe' ? .0095 : .012) * (fine ? .7 : 1) * (field || t.tag === 'ct' ? big : 1) * (xray ? (field || t.tag === 'ct' ? 1.7 : t.inner ? 1.15 : 1.5) : 1);
+        const e = add(t.tag, tube(by[c], r, by[c].length > 40), mat(h, {roughness: .5, emissive: hex(h), emissiveIntensity: xray ? .45 : .12})); e.userData.route = t.id; e.renderOrder = 3; wires.push(e); picks.push(e);
+        // Chế độ trong suốt: tấm pin vẫn rõ, dây chạy bên dưới hiện mờ qua đúng phần tấm pin che.
+        if (xray && (t.tag === 'dc' || t.tag === 'pe')) { const s = new T3.Mesh(e.geometry, thru[h] ??= new T3.MeshBasicMaterial({color: hex(h), transparent: true, opacity: .7, depthTest: false, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilFunc: T3.EqualStencilFunc})); s.renderOrder = 4; s.userData.copy = true; group(t.tag).add(s); wires.push(s); } }
+      if (t.tray) for (const {p: P} of t.runs) for (let i = 1; i < P.length; i++) { const a = V3(...P[i - 1]), b = V3(...P[i]), m = a.clone().add(b).multiplyScalar(.5), d = [-m.y, m.x - G.L, m.y - G.W, -m.x], w = d.reduce((x, q, j) => q > d[x] ? j : x, 0), n = V3(...G.N[w], 0), s = b.clone().sub(a).normalize().cross(n); if (a.distanceTo(b) < .06) continue; const at = (p, o, q) => p.clone().addScaledVector(n, o).addScaledVector(s, q).toArray();
+        tray.push(bar(at(a, -.043, 0), at(b, -.043, 0), .07, .006, n), bar(at(a, -.02, .035), at(b, -.02, .035), .004, .05, n), bar(at(a, -.02, -.035), at(b, -.02, -.035), .004, .05, n)); } }
+    const sv = T.find(t => t.pole); if (sv) { const [x, y] = sv.pole, put = (g, m) => wires.push(add('luoi', g, m)), st = mat('#b9bdb9'), dk = mat('#3c4650'), cyl = (a, b, h, z, dx = 0) => { const g = new T3.CylinderGeometry(a, b, h, 14); g.rotateX(Math.PI / 2); g.translate(x + dx, y, z); return g; };
+      put(cyl(.09, .13, 6.2, 3.1), st); put(box(1.5, .09, .09, x, y, 5.75), dk); for (const k of [-.6, 0, .6]) put(cyl(.045, .045, .16, 5.92, k), mat('#f2f4f5')); const [a, b, c] = G.at(...sv.hook, .06); put(box(.12, .12, .1, a, b, c - .05), dk); }
+    const e = many('mang', unit, mat('#a6b1b9', {metalness: .35, roughness: .5}), tray); if (e) wires.push(e);
+  }
+
+  // ----- Dựng, cập nhật -----
+  const free = o => o.traverse(e => { if (e.geometry && e.geometry !== unit) e.geometry.dispose(); });
+  function build() {
+    if (root) { scene.remove(root); free(root); } root = new T3.Group(); scene.add(root); parts = {}; picks = []; wires = []; pvMesh = [];
+    G = geom(R); D = devices(R, V, G); T = routes(R, G, D);
+    const r = Math.hypot(G.L, G.W, G.top), c = [G.L / 2, G.W / 2, G.top / 2]; const gr = new T3.CircleGeometry(r * 1.9, 72); gr.translate(c[0], c[1], -.13); const e = new T3.Mesh(gr, ground); e.receiveShadow = true; root.add(e);
+    sun.position.set(c[0] + r * .5, c[1] - r * .9, r * 1.6); sun.target.position.set(...c); const s = sun.shadow.camera; s.left = s.bottom = -r * .8; s.right = s.top = r * .8; s.near = .1; s.far = r * 4; s.updateProjectionMatrix();
+    house(); interior(); panels(); for (const q of D) { const o = component(q); o.userData.id = q.id; seat(o, q); group(q.tag).add(o); } cables(); look();
+  }
+  const objOf = id => { for (const t in parts) for (const o of parts[t].children) if (o.userData.id === id) return o; };
+  function relayout(end) { D = devices(R, V, G); T = routes(R, G, D); for (const q of D) { const o = objOf(q.id); if (o) seat(o, q); } cables(); if (end) openings(); look(); }
+  function look(quiet) {
+    for (const [t] of TAGS) if (parts[t]) parts[t].visible = !hide.has(t) && (t !== 'nt' || xray || hide.has('nha'));
+    // Trong suốt chỉ áp cho nhà. Tấm pin, rail, dây, inverter, tủ và BESS vẫn rõ.
+    parts.nha.traverse(e => { if (!e.isMesh) { if (e.isLineSegments) e.material = xray ? edgeSoft : edgeMat; return; } e.userData.solid ??= e.material; e.material = xray ? (e.userData.ghost ??= Object.assign(e.userData.solid.clone(), {transparent: true, opacity: .07, depthWrite: false})) : e.userData.solid; e.castShadow = !xray; e.renderOrder = xray ? 1 : 0; });
+    parts.pv?.traverse(e => { if (!e.isMesh) return; e.userData.solid ??= e.material; e.material = xray ? (e.userData.ghost ??= Object.assign(e.userData.solid.clone(), {transparent: true, opacity: .9, stencilWrite: true, stencilRef: 1, stencilZPass: T3.ReplaceStencilOp})) : e.userData.solid; e.castShadow = !xray; e.renderOrder = xray ? 2.5 : 0; });
+    outline(); draw(); if (!quiet) on.change?.();
+  }
+  // Các tấm đi cùng nhau khi kéo: cả chuỗi hoặc một tấm.
+  const group3 = (f, i) => { const l = R.layout[f], s = l[i]?.s; return byStr ? l.flatMap((q, j) => q.s === s ? [j] : []) : [i]; };
+  function outline(bad) {
+    if (mark) { scene.remove(mark); mark.geometry.dispose(); mark = null; } if (!sel || !root) return; let g, m = new T3.Matrix4();
+    if (sel.dev) { const q = D.find(x => x.id === sel.dev), o = q && objOf(q.id); if (!o || hide.has(q.tag)) return; g = box(q.w3[0] + .06, q.w3[2] + .08, q.w3[1] + .06, 0, -q.w3[2] / 2 - .02, -.03); o.updateMatrix(); m = o.matrix; }
+    else if (sel.pv) { const [f, i] = sel.pv, l = R.layout[f]; if (!l?.[i] || hide.has('pv')) return; const pos = [], e0 = new T3.BoxGeometry(1, 1, .07); e0.translate(.5, .5, .02); const E = new T3.EdgesGeometry(e0).attributes.position, p = V3();
+      for (const j of group3(f, i)) { const q = l[j], M = pvMatrix(f, q.u, q.v, lift(R), q.w, q.h); for (let k = 0; k < E.count; k++) { p.fromBufferAttribute(E, k).applyMatrix4(M); pos.push(p.x, p.y, p.z); } }
+      e0.dispose(); const b = new T3.BufferGeometry(); b.setAttribute('position', new T3.Float32BufferAttribute(pos, 3)); mark = new T3.LineSegments(b, new T3.LineBasicMaterial({color: bad ? 0xd01818 : 0xffb000, depthTest: false})); mark.renderOrder = 9; scene.add(mark); return; } else return;
+    mark = new T3.LineSegments(new T3.EdgesGeometry(g), new T3.LineBasicMaterial({color: bad ? 0xd01818 : 0xffb000, depthTest: false})); mark.renderOrder = 9; mark.applyMatrix4(m); scene.add(mark); g.dispose();
+  }
+
+  // ----- Vẽ và nhãn -----
+  let ask = 0; const draw = () => { if (!ask) ask = requestAnimationFrame(() => { ask = 0; paint(); }); };
+  function paint() { if (!root || !canvas.width) return; clip(); gl.render(scene, cam); tags(); }
+  const clip = () => { const r = Math.hypot(G.L, G.W, G.top), d = cam.position.distanceTo(V3(G.L / 2, G.W / 2, G.top / 2)); cam.near = Math.max(.05, (d - r * .75) * .6); cam.far = d + r * 4; cam.updateProjectionMatrix(); };
+  // Nhãn: spots tìm điểm neo và chướng ngại, arrange chọn chỗ thoáng nhất quanh điểm neo. Dùng chung cho màn hình và ảnh xuất ra bản vẽ.
+  // mode 1: chỉ tên ngắn. mode 2: thêm quy cách, khối lượng.
+  const TAGH = 20, seer = new T3.Raycaster(), last = {};
+  function spots(w, h, mode) {
+    const p = V3(), px = at => { p.set(...at).project(cam); return p.z > 1 ? null : [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h]; }, inn = a => a && a[0] > 6 && a[1] > 6 && a[0] < w - 6 && a[1] < h - 6;
+    const solid = xray || hide.has('nha') ? [] : parts.nha.children.filter(e => e.isMesh), seenAt = at => { if (!solid.length) return true; const t = V3(...at), d = t.clone().sub(cam.position), l = d.length(); seer.set(cam.position, d.normalize()); seer.near = 0; seer.far = l - .12; return !seer.intersectObjects(solid, false).length; };
+    const out = [], boxes = [], dots = [], few = w < 480, put = (id, cand, s, more, c, o) => { for (const at of cand) { const a = px(at); if (inn(a) && seenAt(at)) { out.push({id, x: a[0], y: a[1], s: mode === 2 && more ? `${s} ${more}` : s, c, ...o}); return; } } };
+    for (const q of D) { if (hide.has(q.tag)) continue; const [bw, bh, bd] = q.w3, P = [-1, 1].flatMap(a => [0, 1].flatMap(b => [0, bd].map(o => px(G.wall(q.w, q.u + a * bw / 2, q.z + b * bh, o))))); if (P.some(a => !a)) continue; const X = P.map(a => a[0]), Y = P.map(a => a[1]), b = {id: q.id, x: Math.min(...X), y: Math.min(...Y), w: Math.max(...X) - Math.min(...X), h: Math.max(...Y) - Math.min(...Y)}; boxes.push(b); }
+    const n = k => D.filter(o => o.kind === k).length, x2 = k => n(k) > 1 ? ` × ${n(k)}` : '';
+    for (const q of D) { if (hide.has(q.tag) || /^(inv|bess)([2-9]|\d\d)/.test(q.id)) continue; const col = LOOK.cab[q.id] ?? TAGS.find(t => t[0] === q.tag)[2], [s, more] = {db: ['DB Solar', `${R.phase} pha, ${VN(q.w3[0] * 100)} × ${VN(q.w3[1] * 100)} cm`], main: ['Tủ Tổng', ''], prio: ['Tủ Ưu Tiên', ''], meter: ['Công tơ', ''], inv: ['Inverter' + x2('inv'), `${VN(R.kw)} kW`], bess: ['BESS' + x2('bess'), `${VN(R.batt, 1)} kWh`]}[q.kind === 'cab' ? q.id : q.kind];
+      if (few && q.id === 'meter') continue; put(q.id, [G.wall(q.w, q.u, q.z + q.w3[1] / 2, q.w3[2] + .04)], s, more, col, {box: boxes.find(b => b.id === q.id)}); }
+    if (!hide.has('pv') && R.n) { const c = R.layout.flatMap((l, f) => { const m = l.map(q => [q.u + q.w / 2, q.v + q.h / 2]); if (!m.length) return []; const u = m.reduce((t, q) => t + q[0], 0) / m.length, k = Math.max(...m.map(q => q[1])); return m.sort((a, b) => Math.hypot(a[0] - u, a[1] - k) - Math.hypot(b[0] - u, b[1] - k)).slice(0, 3).map(q => G.roof(f, ...q, lift(R) + .06)); }); put('pv', c, 'PV', `${VN(R.n)} tấm, ${VN(R.kwp, 2)} kWp`, '#1d3f73', {on: 1}); }
+    const m1 = t => `${VN(t.len, 1)} m`, name = {grid: ['Grid', t => `${R.run} × ${R.grid.s} mm², ${m1(t)}`], back: ['Backup', t => `${R.run} × ${R.back.s} mm², ${m1(t)}`], dc: ['DC', t => `${R.strings} chuỗi, TB ${m1(t)}`], pe: ['PE', m1], ct: ['CT', m1], svc: ['Điện lưới', () => '']};
+    for (const t of T) { if (hide.has(t.tag)) continue; for (const r of t.inner ? [] : t.runs) for (let i = 1; i < r.p.length; i++) { const a = px(r.p[i - 1]), b = px(r.p[i]); if (!a || !b) continue; const l = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.min(40, Math.ceil(l / 12)); for (let q = 0; q <= k; q++) dots.push([a[0] + (b[0] - a[0]) * q / k, a[1] + (b[1] - a[1]) * q / k]); }
+      if (!name[t.id] || few && ['pe', 'ct', 'svc'].includes(t.id)) continue; const P = t.pts?.length > 1 ? t.pts : t.runs[0]?.p; if (!P) continue; const seg = P.slice(1).map((e, i) => [P[i], e, dist(P[i], e)]).sort((a, b) => b[2] - a[2]).slice(0, 5), f0 = {grid: .5, back: .32, dc: .5, pe: .74, ct: .66}[t.id] ?? .5;
+      put(t.id, seg.flatMap(([a, e]) => [f0, .5, .2, .85].map(f => a.map((x, j) => x + (e[j] - x) * f))), name[t.id][0], name[t.id][1](t), LOOK[t.tag]); }
+    return {out, boxes, dots};
+  }
+  function arrange({out, boxes, dots}, w, h, busy, keep) {
+    const done = [], cut = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)), grow = (r, k) => ({x: r.x - k, y: r.y - k, w: r.w + 2 * k, h: r.h + 2 * k});
+    const DIR = [[1, -.35], [-1, -.35], [1, .35], [-1, .35], [0, -1], [0, 1], [.8, -1], [-.8, -1], [.8, 1], [-.8, 1]];
+    return out.map(o => { let best = null; const lw = o.w, b = o.box, hx = b ? b.w / 2 : 0, hy = b ? b.h / 2 : 0;
+      const spot = (key, x, y, far) => { const r = {x, y, w: lw, h: TAGH}; if (x < 3 || y < 3 || x + lw > w - 3 || y + TAGH > h - 3 || busy.some(q => cut(r, grow(q, 3))) || done.some(q => cut(r, grow(q, 2)))) return; let s = far; for (const q of boxes) s += cut(r, q) / (lw * TAGH) * 160; for (const d of dots) if (d[0] > x - 1 && d[0] < x + lw + 1 && d[1] > y - 1 && d[1] < y + TAGH + 1) s += 7; for (const q of out) if (q !== o && q.x > x - 3 && q.x < x + lw + 3 && q.y > y - 3 && q.y < y + TAGH + 3) s += 25; if (b) { const gap = q => Math.hypot(Math.max(0, q.x - x - lw, x - q.x - q.w), Math.max(0, q.y - y - TAGH, y - q.y - q.h)), g = gap(b); for (const q of boxes) if (q !== b && gap(q) < g + 4) s += 45; } if (keep && last[o.id] === key) s -= 22; if (!best || s < best.s) best = {s, key, ...r}; };
+      if (o.on) spot('on', o.x - lw / 2, o.y - TAGH / 2, 2);
+      for (const k of [8, 20, 34, 52, 74, 100]) DIR.forEach(([a, c], i) => { const x = o.x + a * (hx + k) + (a > .5 ? 0 : a < -.5 ? -lw : -lw / 2), y = o.y + c * (hy + k) - TAGH / 2; spot(k + '-' + i, x, y, k * .55 + i * .4); });
+      if (!best || best.s > 170) { delete last[o.id]; return {...o, off: true}; } if (keep) last[o.id] = best.key; done.push(best);
+      // Đường dẫn chạm mép thiết bị, không đâm vào giữa.
+      const lx = Math.max(best.x, Math.min(best.x + lw, o.x)), ly = Math.max(best.y, Math.min(best.y + TAGH, o.y)); let ax = o.x, ay = o.y; if (b) { ax = Math.max(b.x, Math.min(b.x + b.w, lx)); ay = Math.max(b.y, Math.min(b.y + b.h, ly)); } return {...o, x: ax, y: ay, bx: best.x, by: best.y, lx, ly, h: TAGH}; });
+  }
+  function tags() {
+    const w = canvas.clientWidth, h = canvas.clientHeight, S = labelMode ? spots(w, h, labelMode) : {out: [], boxes: [], dots: []}, out = S.out, L = [];
+    while (labels.children.length > out.length) labels.lastChild.remove(); while (labels.children.length < out.length) labels.append(document.createElement('span'));
+    out.forEach((o, i) => { const e = labels.children[i]; if (e.dataset.s !== o.s) { e.dataset.s = o.s; e.textContent = o.s; e.w = 0; } e.style.setProperty('--c', o.c); e.hidden = false; o.w = e.w ||= e.offsetWidth; });
+    arrange(S, w, h, [...stage.querySelectorAll('.v3-bar,.v3-kit,.v3-zoom,.v3-lab')].map(e => ({x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight})), true).forEach((o, i) => { const e = labels.children[i]; e.hidden = !!o.off; if (o.off) return; e.style.transform = `translate(${o.bx.toFixed(1)}px,${o.by.toFixed(1)}px)`; if (Math.hypot(o.x - o.lx, o.y - o.ly) > 5) L.push(`M${o.x.toFixed(1)} ${o.y.toFixed(1)}L${o.lx.toFixed(1)} ${o.ly.toFixed(1)}`); });
+    lead.setAttribute('d', L.join(''));
+  }
+  function resize() { const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return; gl.setPixelRatio(Math.min(devicePixelRatio, 2)); gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); draw(); }
+  new ResizeObserver(() => { const a = cam.aspect; resize(); if (root && Math.abs(a - cam.aspect) > .3 && current && SCENES.some(s => s[0] === current)) go(current, true); }).observe(stage);
+
+  // ----- Góc nhìn -----
+  function fit(pts, dir, pad = 1.06) {                 // khoảng cách vừa đủ thấy hết các điểm
+    const d = V3(...dir).normalize(), bb = new T3.Box3().setFromPoints(pts.map(p => V3(...p))), c = bb.getCenter(V3()), r = V3(0, 0, 1).cross(d); if (r.lengthSq() < 1e-6) r.set(1, 0, 0); r.normalize(); const u = d.clone().cross(r), tv = Math.tan(cam.fov * Math.PI / 360), th = tv * cam.aspect; let k = 0;
+    for (const x of [bb.min.x, bb.max.x]) for (const y of [bb.min.y, bb.max.y]) for (const z of [bb.min.z, bb.max.z]) { const p = V3(x, y, z).sub(c); k = Math.max(k, Math.abs(p.dot(r)) / th + p.dot(d), Math.abs(p.dot(u)) / tv + p.dot(d)); }
+    return {pos: c.clone().addScaledVector(d, k * pad).toArray(), target: c.toArray()};
+  }
+  const shell = () => [[0, 0, 0], [G.L, G.W, G.top + .1]], around3 = ids => D.filter(ids).flatMap(q => [[-1, 0], [1, 1]].flatMap(([a, b]) => [G.wall(q.w, q.u + a * (q.w3[0] / 2 + .2), q.z + b * q.w3[1] - .25 + b * .7, 0), G.wall(q.w, q.u, q.z, q.w3[2])]));
+  const facing = q => { const n = G.N[q.w], s = [-n[1], n[0]]; return [n[0] + s[0] * .38, n[1] + s[1] * .38, .28]; };
+  function view(id) {
+    if (id === 'plan') return fit([[0, 0, G.top], [G.L, G.W, G.top]], [0, -.0012, 1], 1.1);
+    if (id === 'inv') { const db = D[0]; return fit([...around3(q => q.id === 'db' || q.kind === 'inv' || q.kind === 'bess'), G.wall(db.w, db.u, Math.min(db.z + db.w3[1] + 1, G.top))], facing(db)); }
+    if (id === 'main') { const m = D.find(q => q.id === 'main'), t = D.find(q => q.id === 'meter'); return fit(around3(q => ['main', 'prio', 'meter'].includes(q.id)), t.w === m.w ? facing(m) : [G.N[m.w][0] * 1.25 + G.N[t.w][0], G.N[m.w][1] * 1.25 + G.N[t.w][1], .35]); }
+    const m = D[0].w, side = [[.55, -1], [1, -.75], [.7, 1], [-1, -.6]][m]; const pole = T.find(t => t.pole)?.pole; return fit([...shell(), ...(pole ? [[...pole, 0]] : [])], [...side, id === 'xray' ? .42 : .62], 1.12);
+  }
+  function fly(to, now) {
+    cancelAnimationFrame(anim); const a = cam.position.clone(), b = ctl.target.clone(), P = V3(...to.pos), Q = V3(...to.target), set = k => { cam.position.lerpVectors(a, P, k); ctl.target.lerpVectors(b, Q, k); const R0 = a.distanceTo(b), R1 = P.distanceTo(Q), d = cam.position.clone().sub(ctl.target); if (d.lengthSq() > 1e-6) cam.position.copy(ctl.target).add(d.setLength(R0 + (R1 - R0) * k)); ctl.update(); draw(); };
+    if (now || matchMedia('(prefers-reduced-motion:reduce)').matches) return set(1); const t0 = performance.now(), step = t => { const k = Math.min(1, (t - t0) / 550); set(k * k * (3 - 2 * k)); if (k < 1) anim = requestAnimationFrame(step); }; anim = requestAnimationFrame(step);
+  }
+  function go(id, now) { current = id; xray = id === 'xray'; hide.clear(); cables(); look(); fly(view(id), now); }
+
+  // ----- Chọn và kéo -----
+  const ray = new T3.Raycaster(), aim = e => { const b = canvas.getBoundingClientRect(); ray.setFromCamera({x: (e.clientX - b.left) / b.width * 2 - 1, y: 1 - (e.clientY - b.top) / b.height * 2}, cam); return ray; };
+  function hit(e) {
+    aim(e); const list = ray.intersectObjects(picks.filter(p => { for (let o = p; o; o = o.parent) if (!o.visible) return false; return true; })), solid = xray || hide.has('nha') ? null : ray.intersectObjects(parts.nha.children, true).find(h => h.object.isMesh), pickOf = h => h.object.userData.dev ? {dev: h.object.userData.dev} : h.object.userData.route ? {route: h.object.userData.route} : {pv: pvIndex[h.instanceId]};
+    const h = (xray ? list.find(h => !pickOf(h).pv) : null) ?? list[0]; return h && (!solid || h.distance < solid.distance + .08) ? {...pickOf(h), at: h.point} : null;
+  }
+  const wallHit = (w, any) => { const n = V3(...G.N[w], 0), o = V3(...G.wall(w, 0, 0)), dn = ray.ray.direction.dot(n); if (dn > -1e-3) return null; const t = o.sub(ray.ray.origin).dot(n) / dn; if (t < 0) return null; const p = ray.ray.at(t, V3()), a = V3(...G.wall(w, 0, 0)), u = p.clone().sub(a).dot(V3(...G.wall(w, 1, 0)).sub(a)); return any || u > -.2 && u < G.len[w] + .2 && p.z > -.3 && p.z < G.H + .6 ? {w, u, z: p.z, t} : null; };
+  const roofHit = f => { const O = V3(...G.roof(f, 0, 0, lift(R))), X = V3(...G.roof(f, 1, 0, lift(R))).sub(O), Y = V3(...G.roof(f, 0, 1, lift(R))).sub(O), n = X.clone().cross(Y), t = O.clone().sub(ray.ray.origin).dot(n) / ray.ray.direction.dot(n); if (!(t > 0)) return null; const p = ray.ray.at(t, V3()).sub(O); return [p.dot(X), p.dot(Y)]; };
+  const undo = [], keepUndo = () => { undo.push(JSON.stringify({pos: V.pos ?? {}, panels: V.panels ?? {}, psig: V.psig ?? '', use: !!V.use})); if (undo.length > 40) undo.shift(); };
+  let drag = null, down = null;
+  const place3 = (q, n) => { const c = clampDev({...q, ...n}, G), t = {...q, ...n, ...c}; if (hits(t, D)) return false; (V.pos ??= {})[q.id] = {w: t.w, u: +c.u.toFixed(3), z: +c.z.toFixed(3)}; return true; };
+  const placePV = (f, ids, du, dv) => { if (!groupOK(R, f, ids, du, dv)) return false; const sig = panelSig(R); if (V.psig !== sig) { V.psig = sig; V.panels = {}; } V.panels ??= {}; for (const i of ids) { const q = R.layout[f][i], u = +(q.u + du).toFixed(4), v = +(q.v + dv).toFixed(4); V.panels[pvKey(q, f, i)] = [u, v]; R.layout[f][i] = {...q, u, v}; } return true; };
+  // Kéo ở đâu cũng là xoay. Chỉ khi một thiết bị hoặc tấm pin đã được chọn, kéo đúng vào nó mới dời.
+  const same = h => h && sel && (sel.dev ? h.dev === sel.dev : sel.pv ? h.pv && h.pv[0] === sel.pv[0] && group3(...sel.pv).includes(h.pv[1]) : false);
+  stage.addEventListener('pointerdown', e => {
+    if (e.target !== canvas || !root) return; cancelAnimationFrame(anim); down = {x: e.clientX, y: e.clientY}; if (e.button || !e.isPrimary || !(sel?.dev || sel?.pv)) return; const h = hit(e); if (!same(h)) return; ctl.enabled = false;
+    if (h.dev) { const q = D.find(x => x.id === h.dev), p = wallHit(q.w, true); drag = {dev: h.dev, du: p ? q.u - p.u : 0, dz: p ? q.z - p.z : 0, w: q.w}; } else { const p = roofHit(h.pv[0]), q = R.layout[h.pv[0]][h.pv[1]]; drag = {pv: h.pv, du: p ? q.u - p[0] : 0, dz: p ? q.v - p[1] : 0}; }
+    canvas.setPointerCapture?.(e.pointerId); canvas.focus({preventScroll: true});
+  }, true);
+  stage.addEventListener('pointermove', e => {
+    if (!drag) { if (e.pointerType === 'mouse' && !e.buttons && root && e.target === canvas) { const h = hit(e); canvas.style.cursor = same(h) ? 'move' : h ? 'pointer' : 'grab'; } return; }
+    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4 && !drag.on) return; if (!drag.on) { keepUndo(); drag.on = true; } aim(e); let ok = false;
+    if (drag.dev) { const q = D.find(x => x.id === drag.dev), c = [0, 1, 2, 3].map(w => wallHit(w)).filter(Boolean).sort((a, b) => a.t - b.t)[0] ?? wallHit(q.w, true); if (c) { if (c.w !== drag.w) { drag.w = c.w; drag.du = 0; } ok = place3(q, {w: c.w, u: c.u + drag.du, z: c.z + drag.dz}); if (ok) { V.use = true; relayout(); } } }
+    else { const p = roofHit(drag.pv[0]); if (p) { const [f, i] = drag.pv, ids = group3(f, i), q = R.layout[f][i], du = p[0] + drag.du - q.u, dv = p[1] + drag.dz - q.v; ok = placePV(f, ids, ...groupSnap(R, f, ids, du, dv)) || placePV(f, ids, du, dv); if (ok) { panels(); T = routes(R, G, D); cables(); look(); } } }
+    outline(!ok); draw(); on.live?.(T, ok);
+  });
+  const stop = e => { if (down && !drag?.on && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && e.target === canvas && e.type === 'pointerup' && !drag) select(hit(e)); down = null; if (!drag) return; const moved = drag.on; drag = null; ctl.enabled = true; if (moved) { relayout(true); on.moved?.(); } };
+  addEventListener('pointerup', stop); addEventListener('pointercancel', stop);
+  canvas.addEventListener('keydown', e => {
+    const a = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]}[e.key]; if (e.key === 'Escape' && sel) { e.stopPropagation(); return select(null); } if (!a && !'+=-'.includes(e.key)) return; e.preventDefault(); if (!a) return zoom(e.key === '-' ? 1.2 : 1 / 1.2);
+    if (sel?.dev || sel?.pv) { const old = JSON.stringify([V.pos, V.panels]); keepUndo(); const q = sel.dev && D.find(x => x.id === sel.dev), done = q ? place3(q, {u: q.u + a[0] * .1, z: q.z + a[1] * .1}) : placePV(sel.pv[0], group3(...sel.pv), a[0] * .1, a[1] * .1); if (!done || old === JSON.stringify([V.pos, V.panels])) return undo.pop(); if (q) V.use = true; else panels(); relayout(true); return on.moved?.(); }
+    const d = cam.position.clone().sub(ctl.target), s = new T3.Spherical().setFromVector3(V3(d.x, d.z, -d.y)); s.theta += a[0] * .15; s.phi = Math.max(.02, Math.min(Math.PI - .02, s.phi - a[1] * .12)); const n = V3().setFromSpherical(s); cam.position.copy(ctl.target).add(V3(n.x, -n.z, n.y)); ctl.update(); draw();
+  });
+  // Lăn chuột thì phóng về phía con trỏ, giống SketchUp.
+  stage.addEventListener('wheel', e => { if (e.target !== canvas || !root) return; e.preventDefault(); e.stopImmediatePropagation(); cancelAnimationFrame(anim); aim(e); const d = cam.position.distanceTo(ctl.target), k = Math.pow(1.0016, Math.max(-160, Math.min(160, e.deltaMode ? e.deltaY * 30 : e.deltaY))); if (d * k < ctl.minDistance || d * k > ctl.maxDistance) return;
+    const h = ray.intersectObject(root, true).find(x => x.object.visible && x.object.isMesh && x.object.parent.visible), dir = cam.getWorldDirection(V3()), P = h ? h.point : ray.ray.at(d / Math.max(.2, ray.ray.direction.dot(dir)), V3()); cam.position.sub(P).multiplyScalar(k).add(P); ctl.target.sub(P).multiplyScalar(k).add(P); ctl.update(); draw(); }, {capture: true, passive: false});
+  function zoom(k) { cancelAnimationFrame(anim); cam.position.sub(ctl.target).multiplyScalar(k).add(ctl.target); ctl.update(); draw(); }
+  function select(h) { sel = h ? {dev: h.dev, pv: h.pv, route: h.route} : null; outline(); draw(); on.select?.(sel); }
+
+  return {
+    update(r, v, c) {                    // gọi mỗi khi số liệu đổi
+      const s = JSON.stringify([r.len, r.s, r.faces, r.roofT, r.type, r.floors, r.leg]), first = !root, fresh = s !== shape; R = r; V = v; color = c; shape = s; if (sel?.pv && !R.layout[sel.pv[0]]?.[sel.pv[1]]) sel = null; build(); if (sel?.dev && !D.some(q => q.id === sel.dev) || sel?.route && !T.some(q => q.id === sel.route)) sel = null; outline(); if (first) resize(); if (fresh) { if (!SCENES.some(q => q[0] === current)) current = 'all'; fly(view(current), true); }
+    },
+    go, zoom, select, resize, fit: () => fly(view(SCENES.some(s => s[0] === current) ? current : 'all')),
+    restore(s) { current = s.id; xray = s.xray; labelMode = s.labels === true ? 1 : +s.labels || 0; hide = new Set(s.hide); cables(); look(); fly(s.cam); },
+    save: () => ({cam: {pos: cam.position.toArray().map(x => +x.toFixed(2)), target: ctl.target.toArray().map(x => +x.toFixed(2))}, xray, labels: labelMode, hide: [...hide]}),
+    tag(t, show) { show ? hide.delete(t) : hide.add(t); look(); }, xray(v) { xray = v; cables(); look(); }, group(v) { byStr = v; outline(); draw(); on.change?.(); }, labels(v) { labelMode = v; draw(); on.change?.(); },
+    undo() { if (!undo.length) return false; Object.assign(V, JSON.parse(undo.pop())); return true; }, mark: keepUndo,
+    // Ảnh một góc nhìn cho bản vẽ: rộng w, cao h theo đơn vị bản vẽ, k lần điểm ảnh. Trả về ảnh và nhãn để ghi thành chữ thật.
+    shot(id, w, h, k, bg) {
+      const o = {p: cam.position.clone(), t: ctl.target.clone(), x: xray, h: hide, c: current, l: labelMode}, gc = ground.color.clone(), mc = document.createElement('canvas').getContext('2d'); mc.font = "600 12px 'Be Vietnam Pro',Arial,sans-serif";
+      current = id; hide = new Set(); xray = id === 'xray'; cables(); look(true); if (mark) mark.visible = false; gl.setPixelRatio(1); gl.setSize(Math.round(w * k), Math.round(h * k), false); cam.aspect = w / h; cam.updateProjectionMatrix();
+      const v = view(id); cam.position.set(...v.pos); cam.lookAt(...v.target); cam.updateMatrixWorld(); scene.background = new T3.Color(bg); ground.color.copy(hex(tint(bg, .9))); clip(); gl.render(scene, cam); const url = canvas.toDataURL('image/jpeg', .9);
+      const sp = id === 'all' && w < 700 ? null : spots(w, h, 1); sp?.out.forEach(q => { q.w = mc.measureText(q.s).width + 20; }); const lab = sp ? arrange(sp, w, h, [], false).filter(q => !q.off) : [];
+      scene.background = null; ground.color.copy(gc); current = o.c; hide = o.h; xray = o.x; labelMode = o.l; cam.position.copy(o.p); ctl.target.copy(o.t); cables(); look(true); resize(); ctl.update(); return {url, labels: lab, w, h};
+    },
+    get state() { return {byStr, current, xray, labels: labelMode, hide, sel, canUndo: undo.length > 0, D, T, G}; },
+  };
+}
