@@ -37,7 +37,7 @@ function houseOn(M, R) {
 }
 // Những gì mô hình 3D cần: ảnh nền trải đúng chỗ, nhà bên cạnh.
 function siteOf(M, im, R) {
-  if (!M || !M.O) return null; const H = houseOn(M, R), k = M.mpp, q = im && k ? [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, y]) => H.of(x * im.naturalWidth * k / 2, y * im.naturalHeight * k / 2)) : null;
+  if (!M || !M.O && !M.nb?.length) return null; const H = houseOn(M, R), k = M.mpp, q = im && k && M.O ? [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, y]) => H.of(x * im.naturalWidth * k / 2, y * im.naturalHeight * k / 2)) : null;
   return {img: q ? im : null, quad: q, nb: (M.nb ?? []).map(b => { const [x, y] = H.of(b.x, b.y); return {x, y, w: b.w, d: b.d, a: H.a - b.a, h: b.fl * 3.4}; })};
 }
 // Nhà đứng yên, bản đồ dời (dx, dy) mét theo trục nhà, hoặc nhà và bản đồ xoay so với nhau quanh tâm nhà.
@@ -116,6 +116,8 @@ function BanDo(stage, on) {
     if (mode === 'do' || mode === 've') g += `<g opacity=".45" pointer-events="none">${siteShapes(R, H, P, M, null, no, {...pick, on: new Set(), zone: mz})}</g>`;
     else { g += siteShapes(preview ? {...R, layout: preview.keep ? R.layout : []} : R, H, P, M, sel, no, mode === 'mai' && R.zs ? {...pick, zone: mz} : pick);
       if (mode === 'mai') g += grips(H, G);
+      // Nhà bên đang chọn: nút xanh ở đầu nhà để xoay.
+      if ((!mode || mode === 'nha') && !M?.lock && !no.includes('nb') && sel?.startsWith('nb')) { const i = +sel.slice(2), b = M?.nb?.[i]; if (b) { const t = P(b.x + b.d / 2 * Math.sin(b.a), b.y - b.d / 2 * Math.cos(b.a)), o = [t[0] + 30 * Math.sin(b.a), t[1] - 30 * Math.cos(b.a)], f = p => p.map(x => x.toFixed(1)); g += LN(...f(t), ...f(o), '#ff8a00', 2) + `<circle cx="${f(o)[0]}" cy="${f(o)[1]}" r="11" fill="#1d6b3c" stroke="#fff" stroke-width="2.5" data-h="R${i}"/>` + T(f(o)[0], (o[1] + 4.5).toFixed(1), '↻', 13, `${MID} ${B7} fill="#fff" pointer-events="none"`); } }
       if (!mode && !M?.lock && !no.includes('nha')) { const at = (x, y) => P(...H.to(x, y)), hd = (p, k, c) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="9" fill="${c}" stroke="#fff" stroke-width="2.5" data-h="${k}"/>`, top = at(G.L / 2, 0), m = at(G.L / 2, G.W / 2), d = Math.hypot(top[0] - m[0], top[1] - m[1]) || 1, ro = [top[0] + (top[0] - m[0]) / d * 34, top[1] + (top[1] - m[1]) / d * 34]; g += LN(...top.map(x => x.toFixed(1)), ...ro.map(x => x.toFixed(1)), '#ff8a00', 2) + (slide || G.B ? '' : hd(at(G.L, G.W / 2), 'L', '#ff8a00') + hd(at(G.L / 2, G.W), 'W', '#ff8a00')) + hd(ro, 'A', '#1d6b3c');
         const lab = (p, t) => T(p[0].toFixed(1), p[1].toFixed(1), t, 13, `${MID} ${B7} ${INK} stroke="#fff" stroke-width="4" paint-order="stroke" pointer-events="none"`), e = at(G.L / 2, -1.1 * 14 / v.k), r = at(G.L + 26 / v.k, G.W / 2); if (G.L * v.k > 60 && (!pick.zone || !G.B)) g += lab([e[0], e[1] + 4], `${VN(G.L, 1)} m`) + lab([r[0], r[1] + 18], `${VN(G.W, 1)} m`); }
       // Zone đang chọn: hai nút kéo đổi dài, rộng. Đang dời thì hiện khối mờ ở đúng chỗ sẽ dính vào.
@@ -153,8 +155,22 @@ function BanDo(stage, on) {
     const b0 = mb(); if (b0) { const id = mz, two = !b0.G.flat && b0.R.faces === 2; pts = []; cur = null; on.draw(id, {len: +l.toFixed(2), w: +(two ? dep * 2 : dep).toFixed(2)}, A, u); mode = 'mai'; on.zone(id); help(); draw(); return on.mode(mode); }
     const G = geom(R), W = !G.flat && R.faces === 2 ? dep * 2 : dep; setMode('ve'); on.edit({...roofDims(l, W), O: A, a: Math.atan2(u[1], u[0])}); }
   function click(p) { if (mode === 'kc') { p = snap(p); if (pts.length) { if (Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) > .002) { dims.push([pts[0], p]); pts = []; } } else pts = [p]; cur = null; draw(); return on.dims?.(); } if (mode === 've' && R.zs) p = snap(p); pts.push(p); if (mode === 'do' && pts.length === 2) { const d = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]); if (d * v.k < 12) { pts.pop(); return; } say(''); draw(); return on.measure(d); } if (mode === 've' && pts.length === 3) return done3(); help(); draw(); }
+  // Giữ nhà trong khung: dời hay thu phóng kiểu gì cũng còn thấy một phần nhà, ảnh nền hoặc nhà bên.
+  function keepIn() {
+    if (live || !R) return; const [w, h] = size(), {G, to} = houseOn(M, R), C = [[0, 0], [G.L, 0], [G.L, G.W], [0, G.W]].map(p => to(...p)); if (im) { const a = im.naturalWidth * M.mpp / 2, b = im.naturalHeight * M.mpp / 2; C.push([-a, -b], [a, b]); } for (const b of M?.nb ?? []) C.push([b.x, b.y]);
+    const f = (c, l, s, m) => Math.max(Math.min(...l) - s / 2 / v.k + m / v.k, Math.min(Math.max(...l) + s / 2 / v.k - m / v.k, c)); v.x = f(v.x, C.map(p => p[0]), w, Math.min(90, w * .3)); v.y = f(v.y, C.map(p => p[1]), h, Math.min(150, h * .35));
+  }
+  // Hai ngón trên màn hình cảm ứng: dời và thu phóng khung nhìn, không đụng tới nhà. Ngón thứ nhất lỡ kéo gì thì trả lại như cũ.
+  const fingers = new Map(); let two = null;
+  const mid = () => { const [a, b] = [...fingers.values()], q = svg.getBoundingClientRect(); return {x: (a[0] + b[0]) / 2 - q.left, y: (a[1] + b[1]) / 2 - q.top, d: Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1]))}; };
+  function twoOn() {
+    const d = drag; drag = null; svg.style.transform = base.style.translate = ''; if (d?.k === 'rect') { pts = []; cur = null; } if (d?.k === 'pv') { say(''); pick = {...pick, ghost: null}; } if (d?.go) on.back(); draw();
+    const m = mid(), [w, h] = size(); two = {...m, k: v.k, w: [v.x + (m.x - w / 2) / v.k, v.y + (m.y - h / 2) / v.k]};
+  }
+  function twoMove() { if (live || fingers.size < 2 || two.off) return; const m = mid(), [w, h] = size(); v.k = clampK(two.k * m.d / two.d); v.x = two.w[0] - (m.x - w / 2) / v.k; v.y = two.w[1] - (m.y - h / 2) / v.k; keepIn(); draw(); }
+  const lift = e => { if (!fingers.delete(e.pointerId) || !two) return false; two.off = true; if (!fingers.size) two = null; return true; };
   svg.addEventListener('pointerdown', e => {
-    if (!R || e.button) return; svg.setPointerCapture(e.pointerId); const p = Q(e), h = e.target.dataset?.h, k = e.target.dataset?.pick;
+    if (!R || e.button) return; if (e.pointerType === 'touch') { if (e.isPrimary) { fingers.clear(); two = null; } fingers.set(e.pointerId, [e.clientX, e.clientY]); if (two || fingers.size > 1) { svg.setPointerCapture(e.pointerId); if (!two) twoOn(); return; } } svg.setPointerCapture(e.pointerId); const p = Q(e), h = e.target.dataset?.h, k = e.target.dataset?.pick;
     if (mode === 'nha' && !h && !k?.startsWith('nb')) { pts = [p]; cur = p; drag = {k: 'rect'}; return; }
     if (mode === 'mai') { const c = [e.clientX, e.clientY], H = houseOn(M, R), pid = pvAt(k); let id = k?.startsWith('zn') ? k.slice(2) : pid && R.zs ? R.zs[Math.floor(R.layout.findIndex(l => l.some(q => q.id === pid)) / ZF)].id : null; if (h) { drag = {k: h, c, H}; return; }
       if (id) { if (id !== mz) { mz = id; on.zone(id); draw(); on.mode(mode); } drag = {k: 'zone', zone: id, p, c, H}; return; } if (!k?.startsWith('ob')) { drag = {k: pid || k === 'nha' ? 'move' : 'pan', p, c, H}; return; } }
@@ -172,14 +188,16 @@ function BanDo(stage, on) {
     drag = k && !(M?.lock && !k.startsWith('ob')) ? {k: k === 'nha' ? 'move' : k, p, H: houseOn(M, R)} : {k: 'pan', p, c: [e.clientX, e.clientY]};
   });
   svg.addEventListener('pointermove', e => {
-    if (!R || !v) return; const p = Q(e); if (!drag) { if (mode === 'kc') { cur = snap(p); draw(); } else if (mode && pts.length) { cur = p; draw(); } return; } const {k, H} = drag; drag.on ||= !drag.c || Math.hypot(e.clientX - drag.c[0], e.clientY - drag.c[1]) > 5; if (!drag.on) return;
+    if (!R || !v) return; if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]); if (two) return twoMove(); const p = Q(e); if (!drag) { if (mode === 'kc') { cur = snap(p); draw(); } else if (mode && pts.length) { cur = p; draw(); } return; } const {k, H} = drag; drag.on ||= !drag.c || Math.hypot(e.clientX - drag.c[0], e.clientY - drag.c[1]) > 5; if (!drag.on) return;
     if (k === 'rect') { cur = p; return draw(); }
     if (k === 'box') { const b = svg.getBoundingClientRect(); drag.b = [e.clientX - b.left, e.clientY - b.top]; draw(); svg.insertAdjacentHTML('beforeend', `<rect x="${Math.min(drag.a[0], drag.b[0])}" y="${Math.min(drag.a[1], drag.b[1])}" width="${Math.abs(drag.a[0] - drag.b[0])}" height="${Math.abs(drag.a[1] - drag.b[1])}" fill="#ffb000" fill-opacity=".15" stroke="#ffb000" stroke-width="1.5"/>`); return; }
     if (k === 'pv') { if (!drag.go) { drag.go = 1; on.mark(); } const a = H.of(...drag.p), b = H.of(...p), q = R.layout[drag.f].find(q => q.id === drag.id); drag.o ??= [q.u, q.v]; const ids = R.layout[drag.f].flatMap((q, i) => pick.on.has(q.id) ? [i] : []), L = dragPV(R, drag.f, ids, drag.o[0] + faceBy(R, H.G, drag.f, b[0] - a[0], b[1] - a[1])[0] - q.u, drag.o[1] + faceBy(R, H.G, drag.f, b[0] - a[0], b[1] - a[1])[1] - q.v, mates(R, drag.f, pick.on)); const to = ids.length === pick.on.size && roofAt(H, b); drag.to = to && to.f !== drag.f ? to : null; if (drag.to) { pick = {...pick, ghost: on.shift?.(to.f, [to.u, to.v])}; say(pick.ghost ? '' : 'Mái này không đủ chỗ'); return draw(); } if (pick.ghost) pick = {...pick, ghost: null}; if (L) on.put(L); say(L ? '' : 'Vướng vật khác hoặc ra ngoài mép'); return draw(); }
-    if (k === 'pan') { if (pinned()) { drag.d = [p[0] - drag.p[0], p[1] - drag.p[1]]; svg.style.transform = base.style.translate = `${e.clientX - drag.c[0]}px ${e.clientY - drag.c[1]}px`; svg.style.transform = `translate(${e.clientX - drag.c[0]}px,${e.clientY - drag.c[1]}px)`; return; } v.x -= p[0] - drag.p[0]; v.y -= p[1] - drag.p[1]; return draw(); }
+    if (k === 'pan') { if (pinned()) { drag.d = [p[0] - drag.p[0], p[1] - drag.p[1]]; svg.style.transform = base.style.translate = `${e.clientX - drag.c[0]}px ${e.clientY - drag.c[1]}px`; svg.style.transform = `translate(${e.clientX - drag.c[0]}px,${e.clientY - drag.c[1]}px)`; return; } v.x -= p[0] - drag.p[0]; v.y -= p[1] - drag.p[1]; keepIn(); return draw(); }
     if (k === 'slide') { const d = [(e.clientX - drag.c[0]) / v.k, (e.clientY - drag.c[1]) / v.k]; if (pinned()) { drag.d = d; base.style.translate = `${e.clientX - drag.c[0]}px ${e.clientY - drag.c[1]}px`; return; } drag.M = {...M, a: H.a, O: [H.O[0] - d[0], H.O[1] - d[1]]}; v.x = drag.v0.x - d[0]; v.y = drag.v0.y - d[1]; return draw({...houseOn(drag.M, R), keep: 1}); }
     if (k === 'move') { drag.M = {...M, a: H.a, O: [H.O[0] + p[0] - drag.p[0], H.O[1] + p[1] - drag.p[1]]}; return draw({...houseOn(drag.M, R), keep: 1}); }
     if (k === 'A') { const m = H.to(H.G.L / 2, H.G.W / 2); let a = Math.atan2(p[1] - m[1], p[0] - m[0]) - Math.PI / 2; const s = Math.PI / 180; a = Math.round(a / s) * s; drag.M = {...M, ...turnMap(M, R, a)}; return draw({...houseOn(drag.M, R), keep: 1}); }
+    // Xoay nhà bên quanh tâm của nó, tự khớp khi gần song song hoặc vuông góc với nhà mình.
+    if (k[0] === 'R') { const i = +k.slice(1), b = M.nb[i], D = 180 / Math.PI; let a = Math.round((Math.atan2(p[1] - b.y, p[0] - b.x) + Math.PI / 2 - H.a) * D); const n = Math.round(a / 90) * 90; if (Math.abs(a - n) <= 4) a = n; drag.nb = M.nb.map((x, j) => j === i ? {...x, a: H.a + a / D} : x); const old = M; M = {...M, nb: drag.nb}; draw(); M = old; return; }
     if (k[0] === 'G') { const [a, b] = k.slice(1).split(',').map(Number), q = H.of(...p); if (!R.zs) { const n = resize(home0(H), a, b, q), O = H.to(n.x ?? 0, n.y ?? 0); drag.e = {...roofDims(n.len, n.w), O, a: H.a}; const G = {...H.G, L: Math.max(2, n.len), W: Math.max(2, n.w)}; return draw({...houseOn({...M, O, a: H.a}, R), G}); }
       const z = R.zs.find(z => z.id === mz); drag.zone = mz; drag.zs = zPut(R.zs, mz, resize(z, a, b, q)); const n = drag.zs.zs.find(z => z.id === mz); drag.gz = {...n, x: n.x + drag.zs.dx, y: n.y + drag.zs.dy}; return draw(); }
     if (k === 'zone' || H?.G.B && (k === 'L' || k === 'W')) { const id = drag.zone ?? pick.zone, z = R.zs.find(z => z.id === id), q = H.of(...p); let o; if (k === 'zone') { const a = H.of(...drag.p); o = {x: z.x + q[0] - a[0], y: z.y + q[1] - a[1]}; } else { const m = zIn(z, ...q); o = k === 'L' ? {len: +Math.max(2, m[0]).toFixed(2)} : {w: +Math.max(2, m[1]).toFixed(2)}; }
@@ -189,7 +207,7 @@ function BanDo(stage, on) {
     if (k.startsWith('ob')) { const i = +k.slice(2), q = H.of(...drag.p), r = H.of(...p); drag.ob = moveObs(R, i, r[0] - q[0], r[1] - q[1]); const old = R; R = {...R, obs: drag.ob, layout: []}; draw(); R = old; }
   });
   const up = e => {
-    if (!drag) return; const d = drag; drag = null; const p = Q(e);
+    if (lift(e) || !drag) return; const d = drag; drag = null; const p = Q(e);
     if (d.k === 'box') { const at = q => P(...houseOn(M, R).to(...geom(R).roof(q.f, q.u + q.w / 2, q.v + q.h / 2, 0).slice(0, 2))); if (d.b) on.many(R.layout.flatMap((l, f) => l.filter(q => { const [x, y] = at({...q, f}); return x > Math.min(d.a[0], d.b[0]) && x < Math.max(d.a[0], d.b[0]) && y > Math.min(d.a[1], d.b[1]) && y < Math.max(d.a[1], d.b[1]); }).map(q => q.id)), false); else on.tap(d.id, true); return draw(); }
     if (d.k === 'pv') { say(''); if (d.to) { pick = {...pick, ghost: null}; return on.drop?.(d.to.f, [d.to.u, d.to.v]); } return d.go ? on.done() : on.tap(d.id, e.ctrlKey || e.metaKey); } if (!d.on && 'tap' in d) return on.tap(d.tap, d.add); if (d.zs) { on.zones(d.zs, d.zone); return draw(); } if (d.zone && !d.on) { if (sel) sel = null; return on.zone(d.zone); }
     if (d.k === 'pan') { if (d.click && !d.on) return click(p); if (pinned() && d.d) { svg.style.transform = base.style.translate = ''; moveLoc(d.d); } return; }
@@ -197,15 +215,24 @@ function BanDo(stage, on) {
     if (d.k === 'slide' && pinned()) { base.style.translate = ''; return d.d ? moveLoc(d.d, d.H, d.H.O) : undefined; }
     if (d.M) return on.map({a: d.M.a, O: d.M.O}); if (d.e) return on.edit(d.e); if (d.nb) return on.map({nb: d.nb}); if (d.ob) return on.obs(d.ob, d.k); draw();
   };
-  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', () => { drag = null; svg.style.transform = base.style.translate = ''; draw(); });
+  svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', e => { if (lift(e)) return; drag = null; svg.style.transform = base.style.translate = ''; draw(); });
   const pvAt = k => /^PV\d/.test(k ?? '') ? k : null;
   const looks = () => { base.style.visibility = no.includes('nen') ? 'hidden' : ''; svg.classList.toggle('lk', !!M?.lock); svg.classList.toggle('sl', slide && !M?.lock); };
-  const zoom = (f, p) => { if (!v || live) return; p ??= [v.x, v.y]; const [w, h] = size(), G = geom(R), far = Math.min(Math.min(w, h) / Math.max(12, Math.hypot(G.L, G.W) * 1.7) / 4, im ? Math.min(w / (im.naturalWidth * M.mpp), h / (im.naturalHeight * M.mpp)) * .8 : 1e9), k = Math.max(far, Math.min(400, v.k * f)); v.x = p[0] + (v.x - p[0]) * v.k / k; v.y = p[1] + (v.y - p[1]) * v.k / k; v.k = k; draw(); };
-  svg.addEventListener('wheel', e => { if (live) return; e.preventDefault(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, Q(e)); }, {passive: false});
+  const clampK = k => { const [w, h] = size(), G = geom(R); return Math.max(Math.min(Math.min(w, h) / Math.max(12, Math.hypot(G.L, G.W) * 1.7) / 4, im ? Math.min(w / (im.naturalWidth * M.mpp), h / (im.naturalHeight * M.mpp)) * .8 : 1e9), Math.min(400, k)); };
+  const zoom = (f, p) => { if (!v || live) return; p ??= [v.x, v.y]; const k = clampK(v.k * f); v.x = p[0] + (v.x - p[0]) * v.k / k; v.y = p[1] + (v.y - p[1]) * v.k / k; v.k = k; keepIn(); draw(); };
+  // Lăn chuột: mỗi nấc thu phóng một bậc. Bàn di chuột: vuốt hai ngón là dời khung nhìn, chụm hai ngón là thu phóng theo đúng độ mở ngón.
+  // Trình duyệt không nói rõ là chuột hay bàn di: chuột nhảy đúng từng nấc 120 và không có phần ngang. Đã nhận là bàn di thì giữ tới khi ngừng vuốt.
+  let pad = false, padT = -1e9;
+  svg.addEventListener('wheel', e => {
+    if (live || !R || !v) return; e.preventDefault(); const u = e.deltaMode === 1 ? 30 : e.deltaMode === 2 ? 300 : 1, dy = e.deltaY * u, dx = e.deltaX * u, n = e.wheelDeltaY ?? -dy * 1.2, t = performance.now(), notch = !dx && dy && (e.deltaMode || n && n % 120 === 0);
+    if (t - padT > 250) pad = false; if (!notch && !e.ctrlKey) pad = true; padT = t;
+    if (e.ctrlKey || e.metaKey) return zoom(Math.exp(-Math.max(-60, Math.min(60, dy)) * .01), Q(e)); if (!pad) return zoom(1.15 ** Math.max(-3, Math.min(3, n / 120)), Q(e));
+    v.x += dx / v.k; v.y += dy / v.k; keepIn(); draw();
+  }, {passive: false});
   new ResizeObserver(() => { if (R && stage.clientWidth) { if (live) fit(); draw(); } }).observe(stage);
   return {
     show(r, m, image, isLive, hid = [], sl = false) { no = hid; slide = sl; adr = isLive?.q ? isLive : null; const k = [m?.lat, m?.lng, image?.src?.length, adr?.q ?? isLive, m?.mpp].join(), first = !v || k !== key && !drag; R = r; M = m; im = image; live = !!isLive; base.hidden = !live; if (live) { base.classList.toggle('adr', !!adr); if (!adr) base.style.translate = ''; const u = `https://maps.google.com/maps?q=${adr ? encodeURIComponent(adr.q) : `${M.lat},${M.lng}`}&t=k&z=20&hl=vi&output=embed`; if (base.dataset.u !== u) { base.dataset.u = u; base.src = u; } } if (first) { key = k; fit(); } else if (!live && !im && !drag) { const [w, h] = size(), {G} = houseOn(M, R), H = houseOn(M, R), c = P(...H.to(G.L / 2, G.W / 2)); if (c[0] < 0 || c[1] < 0 || c[0] > w || c[1] > h || Math.max(G.L, G.W) * v.k > Math.max(w, h) * 1.1) fit(); } looks(); draw(); },
-    under(e) { const k = document.elementFromPoint(e.clientX, e.clientY)?.dataset?.pick ?? ''; if (pvAt(k)) return {pv: k}; if (k.startsWith('zn')) return {zone: k.slice(2)}; if (k.startsWith('ob')) return {ob: +k.slice(2)}; return null; }, cancel() { drag = null; draw(); }, isCanvas: e => svg.contains(e.target),
+    under(e) { const k = document.elementFromPoint(e.clientX, e.clientY)?.dataset?.pick ?? ''; if (pvAt(k)) return {pv: k}; if (k.startsWith('zn')) return {zone: k.slice(2)}; if (k.startsWith('ob')) return {ob: +k.slice(2)}; if (k.startsWith('nb')) return {nb: +k.slice(2)}; return null; }, cancel() { drag = null; draw(); }, isCanvas: e => svg.contains(e.target),
     mode: setMode, drawZone(id) { mz = id; pts = []; cur = null; if (mode === 'mai') on.zone(id); help(); draw(); on.mode(mode); }, get mz() { return mz; }, zoom, setSel(o) { pick = o; if (mode === 'mai' && o.zone && R?.zs) mz = o.zone; draw(); }, fit() { fit(); draw(); }, home, pick(k) { sel = k; draw(); }, get state() { return {mode, sel, v, P, live}; }, dims: {list: () => dims.map(([a, b]) => ({d: Math.hypot(b[0] - a[0], b[1] - a[1])})), del(i) { i == null ? dims = [] : dims.splice(i, 1); if (i == null) pts = []; if (R && v) draw(); }}, clear() { pts = []; cur = null; mode = ''; help(); draw(); on.mode(''); svg.style.cursor = ''; },
   };
 }

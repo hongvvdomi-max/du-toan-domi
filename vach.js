@@ -20,6 +20,17 @@ function setVach(V, G, need) {
   G.wall = (i, u, z, off) => i === nw ? face(u, z, off) : G.wall0(i, u, z, off); G.at = (S, z, off) => S > VS - 50 ? face(S - VS, z, off) : G.at0(S, z, off); return q;
 }
 const inV = (G, S) => !!G.V && S > VS - 50;
+// ---------- Cụm thiết bị ----------
+// Các món đi chung khi dời cả cụm. Có vách thì là mọi món trên vách, không có vách thì là tủ DB, inverter, pin và tủ nào đặt cạnh chúng.
+const rigDevs = (V, G, D) => D[0] ? D.filter(d => d.kind !== 'meter' && d.w === D[0].w && (G.V?.pw === d.w || d.id === 'db' || d.kind !== 'cab' || V.tu === 'inv' || V.pos?.[d.id])) : [];
+// Cụm đang gắn ở tường ngoài nào, chỗ nào.
+const rigAt = (G, D) => G.V ? {w: G.V.w, u: G.V.u} : {w: D[0].w, u: D[0].u};
+// Dời cả cụm tới tường w, chỗ u (chỗ của vách, không có vách thì của tủ DB). Sửa thẳng vào V.
+function rigTo(V, G, D, w, u) {
+  if (G.V) { const {b, ...o} = V.vach, s = saveWall(G, {w, u: Math.max(.3, Math.min(G.len[w] - .3, u)), z: 0}); delete s.z; V.vach = {...o, ...s}; if (V.cat) V.cat = {h: V.cat.h}; }
+  else { const db = D[0], M = rigDevs(V, G, D), a = .1 + db.u - Math.min(...M.map(q => q.u - q.w3[0] / 2)), b = G.len[w] - .1 - Math.max(...M.map(q => q.u + q.w3[0] / 2)) + db.u, x = a > b ? Math.max(.1 + db.w3[0] / 2, Math.min(a, G.len[w] - db.w3[0] / 2 - .1)) : Math.max(a, Math.min(b, u)), pos = {...V.pos}; for (const q of M) if (q === db || pos[q.id]) pos[q.id] = saveWall(G, {w, u: x + q.u - db.u, z: q.z}); V.pos = pos; }
+  V.use = true;
+}
 // Đi giữa vách và tường ngoài: dọc vách tới chỗ gắn, xuyên qua tường, rồi theo tường ngoài như cũ.
 function aroundV(G, a, b, z, off, rev) {
   if (inV(G, a) && inV(G, b)) return [G.at(a, z, off), G.at(b, z, off)]; if (!inV(G, a)) return aroundV(G, b, a, z, off, rev).reverse();
@@ -100,15 +111,17 @@ function datBox(G, d) {
 }
 // Tường ngoài nhìn ra đường: sát đường nhất, rồi tới đoạn dài nhất.
 // Nhà xung quanh: hai bên và phía sau khu đất, chỉ để hình dung. Tính theo B.at: s dọc đường, k ra phía đường.
-function nearHomes(G, d) {
+// X: nhà mẫu người dùng đã sửa, {off: 1} là bỏ hết, {mã căn: {del: 1}} là đã xóa, {mã căn: {a: độ}} là đã xoay, thuận chiều kim đồng hồ nhìn từ trên.
+function nearHomes(G, d, X = {}) {
+  if (X.off) return [];
   const B = datBox(G, d), lo = B.a - 1.35, hi = B.b + 1.35, bk = B.back - B.o - 1.2, far = Math.max(14, (B.b - B.a) * .9), L = [], W = [5.4, 6.8, 5, 7.4], F = [2, 1, 2, 1];
-  for (const e of [1, -1]) for (let i = 0, s = 0; i < 6; i++) { const j = (i + (e < 0 ? 1 : 0)) % 4, w = W[j], a = e > 0 ? hi + s : lo - s - w; s += w + .15; if (s > far) break; L.push({s0: a, s1: a + w, k0: -.3 * (i % 3), k1: Math.min(bk, -7) + (i % 2), fl: F[j], roof: j % 2}); }
-  for (let i = 0, s = lo - 6; s < hi + 5; i++) { const w = W[(i + 2) % 4] + 1; L.push({s0: s, s1: s + w, k0: Math.min(bk, -7) - 2.2, k1: Math.min(bk, -7) - 9, fl: F[(i + 3) % 4], roof: (i + 1) % 2, back: 1}); s += w + .3; }
-  return L.map(q => ({...q, h: q.fl * 3.3 + .4}));
+  for (const e of [1, -1]) for (let i = 0, s = 0; i < 6; i++) { const j = (i + (e < 0 ? 1 : 0)) % 4, w = W[j], a = e > 0 ? hi + s : lo - s - w; s += w + .15; if (s > far) break; L.push({id: (e > 0 ? 'p' : 't') + i, s0: a, s1: a + w, k0: -.3 * (i % 3), k1: Math.min(bk, -7) + (i % 2), fl: F[j], roof: j % 2}); }
+  for (let i = 0, s = lo - 6; s < hi + 5; i++) { const w = W[(i + 2) % 4] + 1; L.push({id: 's' + i, s0: s, s1: s + w, k0: Math.min(bk, -7) - 2.2, k1: Math.min(bk, -7) - 9, fl: F[(i + 3) % 4], roof: (i + 1) % 2, back: 1}); s += w + .3; }
+  return L.filter(q => !X[q.id]?.del).map(q => ({...q, a: X[q.id]?.a || 0, h: q.fl * 3.3 + .4}));
 }
 const roadWall = (G, d) => { const B = datBox(G, d), L = Array.from({length: G.nw ?? G.len.length}, (_, i) => i).filter(i => G.N[i][0] * B.n[0] + G.N[i][1] * B.n[1] > .9), k = i => { const p = (G.wall0 ?? G.wall)(i, 0, 0); return p[0] * B.n[0] + p[1] * B.n[1]; }; return L.sort((a, b) => (Math.abs(k(b) - k(a)) > .5 ? k(b) - k(a) : 0) || G.len[b] - G.len[a])[0] ?? 0; };
 // Trụ điện đứng trên vỉa hè, thẳng công tơ, tránh cổng chính. Chỉ dùng khi công tơ ở phía đường.
 const datPole = (G, m, d) => { const B = datBox(G, d); if (G.N[m.w][0] * B.n[0] + G.N[m.w][1] * B.n[1] < .9) return null; const p = G.wall(m.w, m.u, 0), s = p[0] * B.t[0] + p[1] * B.t[1], mid = (B.a + B.b) / 2, k = s < mid ? Math.min(s, mid - d.c / 2 - .6) : Math.max(s, mid + d.c / 2 + .6); return B.at(k, d.y + .45).slice(0, 2); };
 // Mặt tường sát điểm p nhất, tính cả mặt vách.
 const nearV = (G, p) => { const q = G.V; if (q && p[2] < q.z1 + .1) { const a = p[0] - q.o[0], b = p[1] - q.o[1], n = a * q.N[0] + b * q.N[1], u = a * q.d[0] + b * q.d[1]; if (n > -.05 && n < .3 && u > .02 && u < q.len + .3) return q.pw; } return nearW(G, p[0], p[1]); };
-if (typeof module !== 'undefined') module.exports = {CATH, DAT, TRUC, VACH, VS, VT, aroundV, blockAtW, blockHas, catDirs, catGone, catMarks, catOf, catPlanes, catTop, datBox, datOf, datPole, deepOf, holesOf, homeB, inV, nearHomes, nearV, outS, rad, roadWall, roofZ, setVach, trucAt, trucWires, vachWires, wrapS};
+if (typeof module !== 'undefined') module.exports = {rigAt, rigDevs, rigTo, CATH, DAT, TRUC, VACH, VS, VT, aroundV, blockAtW, blockHas, catDirs, catGone, catMarks, catOf, catPlanes, catTop, datBox, datOf, datPole, deepOf, holesOf, homeB, inV, nearHomes, nearV, outS, rad, roadWall, roofZ, setVach, trucAt, trucWires, vachWires, wrapS};
