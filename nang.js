@@ -44,4 +44,22 @@ function ngItem(B, P, n, L, skip) {
 }
 // Gộp các mốc bị che thành khung giờ.
 function ngSpans(items, L, key = 'hit') { const out = []; let s = null; const h = NG_STEP / 120; L.forEach((q, i) => { const on = items.some(x => x[key][i]); if (on && s == null) s = q.t - h; if (!on && s != null) { out.push([s, L[i - 1].t + h]); s = null; } }); if (s != null) out.push([s, L[L.length - 1].t + h]); return out; }
-if (typeof module !== 'undefined') module.exports = {bvhHit, bvhOf, gio, ngItem, ngSpans, ngSteps, ngWin, sunArc, sunAt, sunDay, sunDir};
+// ---------- Công suất theo bức xạ ----------
+// Ước tính, không phải số đo. Trời trong: trực xạ theo bề dày khí quyển, tán xạ bằng 1/10 trực xạ. Bức xạ lên từng nhóm tấm theo góc nắng, bóng che chỉ chặn phần trực xạ.
+// Công suất = kWp × bức xạ / 1000, trừ hao do tấm nóng và 10% bụi, dây, inverter. Vượt tổng công suất AC của inverter thì bị cắt.
+// Ngày trung bình: hạ bức xạ cho tới khi mặt phẳng nghiêng 10° về nam, không bị che, ra đúng sản lượng tháng của tỉnh (pv, kWh mỗi kWp). Trộn ba kiểu trời 0,5, 1 và 1,5 như lúc tính hoàn vốn.
+const PW_HAO = .9, PW_NHIET = .003, PW_STEP = 5;
+const pwRa = g => g <= 0 ? 0 : g / 1000 * (1 - PW_NHIET * (5 + .03 * g)) * PW_HAO;      // không khí 30°C, tấm nóng thêm 3°C mỗi 100 W/m²
+function sunRa(alt) { if (alt <= 0) return [0, 0]; const z = Math.sin(alt * Math.PI / 180), am = 1 / (z + .50572 * (alt + 6.07995) ** -1.6364), b = 1361 * .7 ** (am ** .678); return [b, b * .1]; }
+function pwLen(n, d, [b, k], che = 0) { return b * Math.max(0, n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) * (1 - che) + k * (1 + n[2]) / 2 + .2 * (b * d[2] + k) * (1 - n[2]) / 2; }
+// g: các nhóm tấm {n pháp tuyến theo trục nhà, kwp, che(t) phần bị che 0 tới 1}. troi: 'dep' hoặc 'tb'.
+function pwDay({lat, lng, m, d = 21, az0, g, ac, pv, days, troi}) {
+  const {rise, set} = sunDay(lat, lng, m, d), N = Math.max(2, Math.round((set - rise) * 60 / PW_STEP)), h = (set - rise) / N, T = Array.from({length: N + 1}, (_, i) => rise + h * i), kwp = g.reduce((t, q) => t + q.kwp, 0), sum = l => l.reduce((t, x, i) => t + (i ? (x + l[i - 1]) / 2 * h : 0), 0), ref = sunDir({az: 180, alt: 80}, az0);
+  const S = T.map(t => { const s = sunAt(lat, lng, m, t, d), r = sunRa(s.alt), v = sunDir(s, az0); return {ref: r[0] ? pwLen(ref, v, r) : 0, g: g.map(q => r[0] ? pwLen(q.n, v, r, q.che?.(t) ?? 0) : 0)}; });
+  let F = [1]; if (troi === 'tb') { const mix = k => { const c = Math.min(Math.max(1, k), 1.5 * k); return [2 * k - c, k, c]; }, want = pv / days; let k = .65; for (let i = 0; i < 6; i++) { const f = mix(k), e = sum(S.map(q => f.reduce((t, x) => t + pwRa(q.ref * x), 0) / 3)); k *= want / e; } F = mix(k); }
+  const avg = f => F.reduce((t, x) => t + f(x), 0) / F.length, dc = S.map(q => avg(x => q.g.reduce((t, w, i) => t + g[i].kwp * pwRa(w * x), 0))), p = S.map(q => avg(x => Math.min(ac || 1e9, q.g.reduce((t, w, i) => t + g[i].kwp * pwRa(w * x), 0)))), ra = S.map(q => avg(x => q.g.reduce((t, w, i) => t + w * x * g[i].kwp, 0) / (kwp || 1)));
+  const e = [0]; for (let i = 1; i <= N; i++) e.push(e[i - 1] + (p[i] + p[i - 1]) / 2 * h); const top = p.reduce((b, x, i) => x > p[b] + 1e-9 ? i : b, 0), E0 = sum(dc);
+  return {T, rise, set, h, p, dc, ra, e, E: e[N], cut: Math.max(0, E0 - e[N]), top: {p: p[top], t: T[top]}, one: g.map((q, j) => S.map(s => avg(x => q.kwp * pwRa(s.g[j] * x)))), kwp, ac};
+}
+const pwAt = (Q, k, t) => { const L = Q[k], x = Math.max(0, Math.min(L.length - 1, (t - Q.rise) / Q.h)), i = Math.min(L.length - 2, Math.floor(x)); return L[i] + (L[i + 1] - L[i]) * (x - i); };
+if (typeof module !== 'undefined') module.exports = {pwDay, pwAt, pwRa, sunRa, bvhHit, bvhOf, gio, ngItem, ngSpans, ngSteps, ngWin, sunArc, sunAt, sunDay, sunDir};
