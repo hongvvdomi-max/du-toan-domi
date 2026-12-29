@@ -14,11 +14,12 @@ Phần mềm nội bộ tính hệ điện mặt trời mái nhà: dự toán, h
    - **Nhiều nhà**: mỗi nhà một thẻ, mở thẻ nào sửa thẻ đó. Trong thẻ có mái (loại, kích thước, tầng), khung đỡ nếu là mái bằng, rồi tấm pin và chuỗi (hàng × cột), chia đều, lắp đầy mái. Các nhà đứng kề nhau hoặc nằm trên mái bằng của nhà khác, kéo trên bản đồ hoặc 3D để dời, cạnh tự hút vào nhau. Phụ kiện tính theo từng loại mái.
    - **Chuyển mái**: kéo tấm, chuỗi hoặc cả cụm thả sang mái khác, hoặc chọn ở ô Đang ở mái. Chuỗi đi trọn thì giữ nguyên, tấm lẻ ghép vào chuỗi còn thiếu ở mái mới. Mái đủ sức chứa mà cụm cũ nằm giữa thì tự dồn lại.
    - **Dây các nhà**: DC và tiếp địa tự chọn đường ngắn, đi chung một cao độ dưới diềm mái về cùng chỗ xuống tủ DB. Bấm vào dây của một nhà rồi kéo thì chỉ dây nhà đó chạy, tới gần dây nhà khác thì tự nhập chung.
+   - **Inverter và pin**: Solis, Deye, Huawei, Sungrow, Auxsol, Fox ESS; pin có thêm Dyness, Easyway. Pin áp cao và áp thấp được chặn khi ghép sai. Fox ESS P100 là máy liền pin, mỗi máy tự kèm 10 kWh.
    - **Chuột phải** (điện thoại là nhấn giữ) mở menu các việc với thứ đang trỏ: tấm, thiết bị, dây, nhà, vật cản hoặc nền trống.
    - Đi dây: bảng tính chọn dây và bảo vệ theo bộ IEC 60364, tương ứng TCVN 7447.
    - Hệ thống luôn tự bố trí trước. Kéo hoặc sửa chỗ nào thì mặt bằng được giữ lại, bấm **Về tự bố trí** để bỏ phần chỉnh tay.
    - Chọn trực tiếp trên bản đồ hoặc 3D theo Tấm, Dãy, Chuỗi, Mái, Nhà, Nhóm. Ctrl và bấm để chọn thêm, Shift và kéo để quét chọn. Delete xóa, R xoay 90°, Ctrl + D sao chép, Ctrl + Z hoàn tác, Ctrl + Y làm lại, phím mũi tên dời 10 cm.
-   - Bấm chọn món nào thì món đó sáng viền cam, kéo để dời: tấm pin, thiết bị, tủ, máng, mọi dây, rail, vật cản, công tơ, trụ điện. Dây DC kéo trên mái thì chỉ đoạn trên mái chạy, kéo trên tường thì chỉ đoạn trên tường chạy. Dây luôn dính hai đầu vào thiết bị, trụ điện đi theo công tơ và luôn đứng ngoài nhà.
+   - Bấm chọn món nào thì món đó sáng viền cam, kéo để dời: tấm pin, thiết bị, tủ, máng, mọi dây, rail, vật cản, công tơ, trụ điện. Dây DC kéo trên mái thì chỉ đoạn trên mái chạy, kéo trên tường thì chỉ đoạn trên tường chạy, đi vòng qua góc và sang tường nhà khác được. Dây luôn dính hai đầu vào thiết bị, trụ điện đi theo công tơ và luôn đứng ngoài nhà.
    - Nút **Đo**: bấm hai điểm để đo, số đo bằng mm, đổi sang m được. Con trỏ bắt dính vào góc mái, góc tấm pin, góc tủ.
    - Bố trí tự động theo số tấm, công suất hoặc tối đa mặt bằng, chọn nhà cần lắp, xem trước rồi mới xác nhận. Nhóm chứa chuỗi, tấm lẻ và inverter.
    - Tab Đối tượng liệt kê mọi đối tượng có ID và cho biết từng dòng khối lượng lấy từ đâu.

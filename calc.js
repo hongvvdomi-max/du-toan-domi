@@ -110,6 +110,12 @@ const INVS = {
   aux_on3: {brand: 'Auxsol', name: 'Auxsol bám tải 3 pha', ph: 3, kw: [10, 20, 25, 30, 40, 50, 75, 80, 110], w3: k => k > 40 ? [.85, .6, .3] : [.5, .45, .2], dim0: 1, ip: 'IP66', bh: 10, m: k => ({10: 'ASN-10TL-G2', 30: 'ASN-30TL-G2', 50: 'ASN-50TL-G2', 75: 'ASN-75TL-G2', 80: 'ASN-80TL-G2', 110: 'ASN-110TL-PLUS'})[k] ?? `ASN-${k}TL`},
   deye_hy1: {brand: 'Deye', name: 'Deye SG05LP1', ph: 1, hy: 1, kw: [5, 6], ns: 2, w3: [.33, .58, .232], m: k => `SUN-${k}K-SG05LP1-EU`},
   deye_hy3: {brand: 'Deye', name: 'Deye SG04LP3', ph: 3, hy: 1, kw: [5, 6, 8, 10, 12], v: 800, w3: [.422, .658, .254], m: k => `SUN-${k}K-SG04LP3-EU`},
+  // Fox ESS: tên máy, công suất, IP theo bảng giá nhà phân phối 06/2026. Kích thước là hình minh họa. kit: máy liền pin, mỗi máy kèm đúng một bộ pin đó.
+  fox_on1: {brand: 'Fox ESS', name: 'Fox ESS F, G bám tải 1 pha', ph: 1, kw: [6, 8, 10.5], w3: [.36, .42, .17], dim0: 1, bh: 10, m: k => k === 6 ? 'F6000-G3' : `G${k}`},
+  fox_on3: {brand: 'Fox ESS', name: 'Fox ESS T, V, R bám tải 3 pha', ph: 3, kw: [15, 20, 25, 30, 40, 50, 60, 75, 80, 100, 110, 125, 136], w3: k => k > 60 ? [1.05, .65, .35] : k > 25 ? [.65, .55, .26] : [.45, .5, .2], dim0: 1, bh: 10, m: k => k > 60 ? `R${k}-G2` : k > 25 ? `V${k}` : `T${k}-M`},
+  fox_hy1: {brand: 'Fox ESS', name: 'Fox ESS KH 1 pha', ph: 1, hy: 1, hv: 1, kw: [8, 10.5], w3: [.45, .53, .2], dim0: 1, ip: 'IP65', bh: 10, m: k => `KH-${k}`},
+  fox_hy3: {brand: 'Fox ESS', name: 'Fox ESS P3 3 pha', ph: 3, hy: 1, hv: 1, kw: [10, 12, 15, 20, 25, 30, 50, 80, 125], w3: k => k > 30 ? [1, .7, .35] : k > 15 ? [.6, .56, .225] : [.6, .45, .226], dim0: 1, ip: k => k > 30 ? null : k > 15 ? 'IP66' : 'IP65', bh: 10, m: k => k > 30 ? `P3-${k}-Plus` : k > 15 ? `P3-Pro-${k}` : `P3-${k}.0-Smart`},
+  fox_p1: {brand: 'Fox ESS', name: 'Fox ESS P100 liền pin 10 kWh', ph: 1, hy: 1, hv: 1, kit: 'fox_p10', kw: [6, 8, 10], w3: [.6, .5, .25], dim0: 1, ip: 'IP66', bh: 10, m: k => `P100 ${k}K + 10KWh`},
 };
 const autoFam = (hybrid, phase) => `solis_${hybrid ? 'hy' : 'on'}${phase}`;
 // Pin lưu trữ: kwh mỗi bộ, w3 rộng × cao × sâu (m), hv là pin điện áp cao, cyc số chu kỳ. dim0: kích thước là hình minh họa, chưa có số hãng.
@@ -121,10 +127,13 @@ const BESS = {
   hw_7: {brand: 'Huawei', name: 'Huawei LUNA2000-7-S1', kwh: 6.9, hv: 1, w3: [.59, .4, .255], dim0: 1}, hw_14: {brand: 'Huawei', name: 'Huawei LUNA2000-14-S1', kwh: 13.8, hv: 1, w3: [.59, .77, .255], dim0: 1}, hw_21: {brand: 'Huawei', name: 'Huawei LUNA2000-21-S1', kwh: 20.7, hv: 1, w3: [.59, 1.14, .255], dim0: 1},
   dy_t7: {brand: 'Dyness', name: 'Dyness Tower T7', kwh: 7.1, hv: 1, w3: [.504, .6, .38], dim0: 1, kg: 105, ip: 'IP54', cyc: 6000, bh: 10}, dy_t10: {brand: 'Dyness', name: 'Dyness Tower T10', kwh: 10.66, hv: 1, w3: [.504, .78, .38], dim0: 1, kg: 146, ip: 'IP54', cyc: 6000, bh: 10}, dy_t14: {brand: 'Dyness', name: 'Dyness Tower T14', kwh: 14.33, hv: 1, w3: [.504, .95, .38], dim0: 1, kg: 187, ip: 'IP54', cyc: 6000, bh: 10},
   dy_t17: {brand: 'Dyness', name: 'Dyness Tower T17', kwh: 17.76, hv: 1, w3: [.504, 1.12, .38], dim0: 1, ip: 'IP54', cyc: 6000, bh: 10}, dy_t21: {brand: 'Dyness', name: 'Dyness Tower T21', kwh: 21.31, hv: 1, w3: [.504, 1.3, .38], dim0: 1, kg: 228, ip: 'IP54', cyc: 6000, bh: 10},
+  fox_e6: {brand: 'Fox ESS', name: 'Fox ESS EP6', kwh: 5.74, hv: 1, w3: [.38, .64, .185], dim0: 1, ip: 'IP65', bh: 5}, fox_e12: {brand: 'Fox ESS', name: 'Fox ESS EP12', kwh: 11.52, hv: 1, w3: [.6, .85, .2], dim0: 1, ip: 'IP65', bh: 5},
+  fox_c14: {brand: 'Fox ESS', name: 'Fox ESS CQ7, 2 khối', kwh: 14.04, hv: 1, w3: [.66, .6, .36], dim0: 1, ip: 'IP65', bh: 5}, fox_c21: {brand: 'Fox ESS', name: 'Fox ESS CQ7, 3 khối', kwh: 21.06, hv: 1, w3: [.66, .8, .36], dim0: 1, ip: 'IP65', bh: 5}, fox_c28: {brand: 'Fox ESS', name: 'Fox ESS CQ7, 4 khối', kwh: 28.08, hv: 1, w3: [.66, 1, .36], dim0: 1, ip: 'IP65', bh: 5},
+  fox_c64: {brand: 'Fox ESS', name: 'Fox ESS CQ16, 4 khối', kwh: 64.28, hv: 1, w3: [.8, 1.5, .6], dim0: 1, ip: 'IP20', bh: 5}, fox_p10: {brand: 'Fox ESS', name: 'Pin 10 kWh liền máy Fox ESS P100', kwh: 10, hv: 1, kit: 'fox_p1', w3: [.6, .8, .25], dim0: 1, ip: 'IP66', bh: 5},
 };
 // Chưa chọn hãng pin thì lấy bộ có thật gần dung lượng cần nhất. Inverter áp cao chỉ ghép pin áp cao.
 function autoBess(want, fam) {
-  const L = !fam?.hv ? ['ew5', 'ew7', 'ew10', 'dy_pl'] : fam.brand === 'Huawei' ? ['hw_7', 'hw_14', 'hw_21'] : ['dy_t7', 'dy_t10', 'dy_t14', 'dy_t17', 'dy_t21']; let b = null;
+  const L = fam?.kit ? [fam.kit] : fam?.hv && fam.brand === 'Fox ESS' ? ['fox_e6', 'fox_e12', 'fox_c14', 'fox_c21', 'fox_c28', 'fox_c64'] : !fam?.hv ? ['ew5', 'ew7', 'ew10', 'dy_pl'] : fam.brand === 'Huawei' ? ['hw_7', 'hw_14', 'hw_21'] : ['dy_t7', 'dy_t10', 'dy_t14', 'dy_t17', 'dy_t21']; let b = null;
   for (const k of L) { const n = Math.max(1, Math.round(want / BESS[k].kwh)), cost = Math.abs(n * BESS[k].kwh - want) + (n - 1) * 1.5; if (!b || cost < b.cost) b = {k, cost}; }
   return b.k;
 }
@@ -354,7 +363,7 @@ function bom(d) {
   split('ship', N.ship + Math.max(0, d.kwp - 10) * 176e3, [['ship', 'Vận chuyển, giao công trình', 'gói', 1, 3e6, ''], ['lift', 'Nâng hạ thiết bị và an toàn trên mái', 'gói', 1, 3e6, 'Đưa thiết bị lên vị trí lắp đặt']]);
   it('stand', 'stand', 'Giá đỡ thiết bị', 'bộ', 1, N.stand, hy ? 'Đỡ tủ, inverter và bộ lưu trữ' : 'Đỡ tủ và inverter'); it('other', 'other', 'Khoản khác', 'hệ', 1, N.other);
   const hd = gm.qty + bm.qty, T = {
-    panel: [p.brand, `Kích thước ${mm(p.a)} × ${mm(p.b)} × 30 mm.`], inv: [d.inv.brand, d.hybrid ? 'Có ngõ ra dự phòng.' : 'Hòa lưới, không dự phòng.'], bess: [d.bess?.brand, 'Cấp điện cho nhóm tải ưu tiên.'],
+    panel: [p.brand, `Kích thước ${mm(p.a)} × ${mm(p.b)} × 30 mm.`], inv: [d.inv.brand, d.hybrid ? 'Có ngõ ra dự phòng.' : 'Hòa lưới, không dự phòng.'], bess: [d.bess?.brand, d.bess?.kit ? 'Liền trong máy, giá đã tính ở dòng inverter.' : 'Cấp điện cho nhóm tải ưu tiên.'],
     frame: ['Thép mạ kẽm, nhôm', roofs + '. Hai rail mỗi tấm, kẹp, chân đỡ.' + (steel ? ` Khung sắt ${vn(steel)} m².` : ''), 'Khung và phụ kiện lắp pin'], tube: ['Sino hoặc tương đương', `Ống DC ${pvc.qty} m, ống HDPE ${hd} m, máng và phụ kiện.`, 'Ống luồn và máng điện'],
     dc: ['Leader, Sunkean', `${dcM * 2} m cáp ${dcS} mm², ${d.strings * 2} cặp đầu nối.${hy ? ' Có dây lực pin lưu trữ.' : ''}`, 'Cáp DC và đầu nối'],
     ac: ['Cadivi hoặc tương đương', `GRID ${sz(grid)}, ${gm.qty} m.${back ? ` Backup ${sz(back)}, ${bm.qty} m.` : ''}${d.pe ? ` PE ${pem} m.` : ''} Cáp CT ${more(d.dCT)} m.`, 'Cáp AC và tín hiệu'],
@@ -372,8 +381,8 @@ const battUnits = d => d.bess ? Math.max(1, Math.round(d.batt / d.bess.kwh)) : 0
 // Chọn thiết bị cho cả hai tab, nên cùng một khai báo thì ra cùng một cấu hình.
 // Dòng máy đã chọn phải đúng số pha, và phải có cổng pin nếu hệ có lưu trữ. Không hợp hoặc chưa chọn thì lấy dòng Solis cùng loại.
 function gear(d, kwp, n = 0, faces = 1) {
-  const F = INVS[d.invf], ok = F && F.ph === d.phase && (F.hy || !d.batt), key = ok ? d.invf : autoFam(d.batt > 0 || d.hybrid, d.phase), fam = INVS[key], bk = d.batt > 0 ? BESS[d.bessm] ? d.bessm : autoBess(d.batt, fam) : null, bess = bk && {key: bk, ...BESS[bk]};
-  const batt = bess ? +((BESS[d.bessm] && d.nb || Math.max(1, Math.round(d.batt / bess.kwh))) * bess.kwh).toFixed(3) : 0, own = fam.kw.includes(+d.kw), auto = pickInv(kwp, fam, n, d.panel, faces), kw = own ? +d.kw : auto.kw, units = own ? d.units || 1 : auto.units, ns = at(fam.ns, kw);
+  const F = INVS[d.invf], ok = F && F.ph === d.phase && (F.hy || !d.batt) && (!F.kit || d.batt > 0), key = ok ? d.invf : autoFam(d.batt > 0 || d.hybrid, d.phase), fam = INVS[key], mine = !fam.kit && BESS[d.bessm] && !BESS[d.bessm].kit, bk = d.batt > 0 ? mine ? d.bessm : autoBess(d.batt, fam) : null, bess = bk && {key: bk, ...BESS[bk]};
+  const own = fam.kw.includes(+d.kw), auto = pickInv(kwp, fam, n, d.panel, faces), kw = own ? +d.kw : auto.kw, units = own ? d.units || 1 : auto.units, batt = bess ? +((fam.kit ? units : mine && d.nb || Math.max(1, Math.round(d.batt / bess.kwh))) * bess.kwh).toFixed(3) : 0, ns = at(fam.ns, kw);
   return {batt, bess, hybrid: !!fam.hy, kw, units, auto, vmax: at(fam.v, kw) ?? null, maxStr: ns ? ns * units : Infinity, ownKw: own, inv: {fam: key, auto: !ok, brand: fam.brand, name: `${fam.brand} ${fam.m(kw)}`, model: fam.m(kw), w3: at(fam.w3, kw), hv: fam.hv, dim0: at(fam.dim0, kw), kg: at(fam.kg, kw), eff: at(fam.eff, kw), ip: at(fam.ip, kw), bh: fam.bh, ns}};
 }
 // Vật cản trên mái (bồn nước, giếng trời, tum...): {f mặt mái, u, v góc dưới trái, w ngang, d theo dốc, h cao}. Tấm pin cách vật cản 0,3 m.
