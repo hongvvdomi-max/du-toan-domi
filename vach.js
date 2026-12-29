@@ -1,6 +1,7 @@
 // Vách thiết bị, trục xuống, mặt cắt và khu đất, nhà xung quanh. Chỉ có số, không vẽ. Mọi lựa chọn nằm trong V (S.V) nên lưu, hoàn tác cùng công trình.
 // V.vach = {k: 'vuong' vách trong nhà vuông góc với tường ngoài | 'hoc' hốc âm vào tường, w, u, b: chỗ gắn trên tường ngoài (bỏ trống là tự đặt), f: mặt lắp thiết bị nhìn về phía nào, len: chiều dài tự nhập, mo: false là không khoét tường}
 // V.truc = {k: 'ong' ống ngoài tường | 'gen' hộp gen trong nhà, x, y: chỗ đứng trong khối nhà có tủ DB}
+// V.dcg = {Z2: 1}: nhà có dây DC đi riêng, không vào tuyến chung
 // V.cat = {x, y: tâm mặt cắt, a: hướng mở, g: góc mở, h: cắt cao tới đâu}. V.dat = {w: phía đường, y: sân trước, d: đường, h: vỉa hè, c: cổng}
 'use strict';
 const VS = 1e4, VACH = {'': 'Trên tường ngoài', vuong: 'Vách trong nhà', hoc: 'Hốc âm vào tường'}, TRUC = {'': 'Tự động, theo tường ngoài', ong: 'Ống ngoài tường', gen: 'Hộp gen trong nhà'}, VT = .1;
@@ -62,13 +63,30 @@ function trucAt(V, G, db) {
 const roofZ = (g, faces, x, y) => g.flat ? g.H + .03 : g.H + (faces === 2 ? Math.min(y, g.W - y) : y) * Math.tan(g.ph) + .04;
 // Thay đoạn mép mái và tường của nhà có tủ DB bằng: chạy trên mái tới miệng hộp gen, thả thẳng trong hộp, rồi đi trên trần về tủ.
 function trucWires(R, G, D, db, V, L, o, way) {
-  const r = G.B ? L.find(q => q.home) : L[0]; if (!r || !r.dc && !r.pe) return L; const T = trucAt(V, G, db), {b, g, l} = T, faces = b?.R.faces ?? R.faces, top = db.z + db.w3[1], w = db.w, n = G.N[w], t = [-n[1], n[0]], fh = g.fh, tx = {dc: o.X.pvp, dcn: o.X.pvn, pe: o.X.pvp + .03 * o.sg}, put = p => b ? b.put(p) : p, inn = p => b ? blkIn(b, p) : p;
-  const zb = Math.max(top + .2, Math.min(fh - .2, way.dcz ?? fh - .25)), route = (c, p0) => { const i = ['dc', 'dcn', 'pe'].indexOf(c), [x0, y0, z0] = inn(p0), k = (i - 1) * .04, x = l[0] + k, y = l[1], z = roofZ(g, faces, x0, y0), P = [p0]; if (Math.abs(z0 - z) > .02) P.push(put([x0, y0, z]));
-    P.push(put([x, y0, z])); if (!g.flat && faces === 2 && (y0 - g.W / 2) * (y - g.W / 2) < 0) P.push(put([x, g.W / 2, roofZ(g, faces, x, g.W / 2)])); const zi = zb - i * .035; P.push(put([x, y, roofZ(g, faces, x, y)])); const A = put([x, y, 0]), a = [A[0], A[1], zi], Q = G.wall(w, db.u + tx[c], zi, .06), m = (Q[0] - a[0]) * t[0] + (Q[1] - a[1]) * t[1];
-    P.push(a, [a[0] + t[0] * m, a[1] + t[1] * m, zi], Q, G.at(G.start[w] + db.u + tx[c], top, .06)); return P.filter((p, i) => !i || dist(p, P[i - 1]) > 1e-4); };
-  if (r.dc) { let sum = 0; const cut = {}; for (const s of r.dc.runs) if (s.drop) { const N = route(s.c, s.p[0]); sum += pathLen(N) - pathLen(s.p); cut[s.c] = [s.p, N]; s.p = N; } r.dc.sum += sum * r.dc.n; const B = r.dc.best, e = B[B.length - 1], c = dist(e, cut.dc[0][cut.dc[0].length - 1]) <= dist(e, cut.dcn[0][cut.dcn[0].length - 1]) ? 'dc' : 'dcn', i = B.findIndex(p => dist(p, cut[c][0][0]) < 1e-4); if (i >= 0) r.dc.best = Object.assign([...B.slice(0, i), ...cut[c][1]], {L: B.L + pathLen(cut[c][1]) - pathLen(cut[c][0])}); }
-  if (r.pe) for (const s of r.pe.runs) if (s.drop) s.p = route('pe', s.p[s.p.length - 1]).reverse();
-  if (r.roof) { r.roof.len = r.dc ? r.dc.sum / (2 * r.dc.n) : 0; r.roof.dz = zb; } if (L.main) L.main.dz = zb; L.truc = {p: T.p, l, z0: zb - .1, z1: roofZ(g, faces, ...l) + (b?.z0 ?? 0), b: b?.z.id}; return L;
+  const gone = r => !!G.dcg?.[r.id], r0 = G.B ? L.find(q => q.home) : L[0], r = r0 && (r0.dc || r0.pe) && !(G.B && gone(r0)) ? r0 : null, more = G.B ? L.filter(q => !q.home && q.knee && !gone(q)) : []; if (!r && !more.length) return L;
+  const T = trucAt(V, G, db), {b, g, l} = T, faces = b?.R.faces ?? R.faces, top = db.z + db.w3[1], w = db.w, n = G.N[w], t = [-n[1], n[0]], fh = g.fh, tx = {dc: o.X.pvp, dcn: o.X.pvn, pe: o.X.pvp + .03 * o.sg}, put = p => b ? b.put(p) : p, inn = p => b ? blkIn(b, p) : p, thin = P => P.filter((p, i) => !i || dist(p, P[i - 1]) > 1e-4), LN = ['dc', 'dcn', 'pe'];
+  const zb = Math.max(top + .2, Math.min(fh - .2, way.dcz ?? fh - .25)), x3 = c => l[0] + (LN.indexOf(c) - 1) * .04;
+  // Đoạn cuối: thả trong hộp gen tới cao độ zi, đi trên trần về ngay trên tủ DB rồi vào tủ.
+  const foot = (c, y, zi) => { const A = put([x3(c), y, 0]), a = [A[0], A[1], zi], Q = G.wall(w, db.u + tx[c], zi, .06), m = (Q[0] - a[0]) * t[0] + (Q[1] - a[1]) * t[1]; return [a, [a[0] + t[0] * m, a[1] + t[1] * m, zi], Q, G.at(G.start[w] + db.u + tx[c], top, .06)]; };
+  const route = (c, p0) => { const [x0, y0, z0] = inn(p0), x = x3(c), y = l[1], z = roofZ(g, faces, x0, y0), P = [p0]; if (Math.abs(z0 - z) > .02) P.push(put([x0, y0, z]));
+    P.push(put([x, y0, z])); if (!g.flat && faces === 2 && (y0 - g.W / 2) * (y - g.W / 2) < 0) P.push(put([x, g.W / 2, roofZ(g, faces, x, g.W / 2)])); P.push(put([x, y, roofZ(g, faces, x, y)])); return thin([...P, ...foot(c, y, zb - LN.indexOf(c) * .035)]); };
+  // Đổi khúc đuôi của các dây xuống trong một nhà. cutOf trả về [chỗ bắt đầu đổi, các điểm mới từ chỗ đó].
+  const swap = (q, cutOf) => {
+    if (q.dc) { let sum = 0; const cut = {}; for (const s of q.dc.runs) if (s.drop) { const [k, N] = cutOf(s.c, s.p, s), old = s.p.slice(k); sum += pathLen(N) - pathLen(old); cut[s.c] = [old, N]; s.p = [...s.p.slice(0, k), ...N]; } q.dc.sum += sum * q.dc.n;
+      const B = q.dc.best; for (const c of ['dc', 'dcn']) { const i = cut[c] ? B.findIndex(p => dist(p, cut[c][0][0]) < 1e-4) : -1; if (i >= 0) { q.dc.best = Object.assign([...B.slice(0, i), ...cut[c][1]], {L: B.L + pathLen(cut[c][1]) - pathLen(cut[c][0])}); break; } } }
+    if (q.pe) for (const s of q.pe.runs) if (s.drop) { const P = s.p.slice().reverse(), [k, N] = cutOf('pe', P, s); s.p = [...P.slice(0, k), ...N].reverse(); }
+    if (q.roof) q.roof.len = q.dc ? q.dc.sum / (2 * q.dc.n) : 0; };
+  if (r) swap(r, (c, P) => [0, route(c, P[0])]);
+  // Nhà khác đi chung: theo tuyến sát dưới mái tới ngang hộp gen, chui qua tường vào trên trần rồi xuống trong hộp. Nhà nằm trên mái có miệng hộp thì chạy trên sàn mái tới miệng hộp.
+  let up = r ? 1 : 0, zt = 0; const bend = b ? bendOf(cutsOf(R.F[b.i * ZF].cut)) : p => p, clear = b && !R.F[b.i * ZF].cut.some(c => l[0] > c.u - .2 && l[0] < c.u + c.w + .2 && l[1] > c.v - .2 && l[1] < c.v + c.d + .2);
+  more.forEach((q, j) => { const y = l[1] + Math.min(.1, .04 * (j + 1)) * (l[1] > g.W / 2 ? -1 : 1);
+    if (q.blk.host === b && g.flat && clear) { up = 1; q.roof.dz0 = q.roof.dz; return swap(q, (c, P, s) => { const k = s.i0 - 1, p0 = P[k], [x0, y0] = inn(p0), z = roofZ(g, faces, x0, y0), mid = bend([[x0, y0, z], [x3(c), y0, z], [x3(c), y, z]]); return [k, thin([p0, ...mid.map(put), ...foot(c, y, zb - LN.indexOf(c) * .035)])]; }); }
+    const K = q.knee, A = put([l[0], y, 0]); let best = null;
+    for (let i = 0; i < (G.nw ?? G.len.length); i++) { if (G.walls[i].b !== b || G.len[i] < .4) continue; const N = G.N[i], e = [-N[1], N[0]], p = G.wall(i, 0, 0), u = Math.max(.15, Math.min(G.len[i] - .15, (A[0] - p[0]) * e[0] + (A[1] - p[1]) * e[1])), f = G.wall(i, u, 0), S = G.start[i] + u, c = Math.abs(wrapS(S - K.dc.S, G.P)) + Math.abs(f[0] - A[0]) + Math.abs(f[1] - A[1]); if (!best || c < best.c - .01) best = {c, S, N, e, i, u}; }
+    if (!best) return; zt = Math.max(zt, K.dc.z, K.pe.z);
+    swap(q, (c, P) => { const k = K[c], i = P.findIndex(p => dist(p, k.p) < 1e-4); if (i < 0) return [P.length - 1, P.slice(-1)]; const H = put([x3(c), y, 0]), {N, e} = best, w0 = G.wall(best.i, 0, 0), u = Math.max(.1, Math.min(G.len[best.i] - .1, (H[0] - w0[0]) * e[0] + (H[1] - w0[1]) * e[1])), S = G.start[best.i] + u, W0 = G.at(S, k.z, k.off), d = (H[0] - W0[0]) * N[0] + (H[1] - W0[1]) * N[1];
+      return [i, thin([...around(G, k.S, S, k.z, k.off), W0, [W0[0] + N[0] * d, W0[1] + N[1] * d, k.z], [H[0], H[1], k.z], ...foot(c, y, Math.min(k.z, zb - LN.indexOf(c) * .035))])]; }); });
+  if (r?.roof) r.roof.dz = zb; if (L.main) L.main.dz = zb; const z1 = up ? roofZ(g, faces, ...l) + (b?.z0 ?? 0) : zt + .1; L.truc = {p: T.p, l, z0: zb - .1, z1, b: b?.z.id}; return L;
 }
 // ---------- Khoét tường để nhìn vào vách ----------
 // Danh sách ô khoét: {b: khối, w: tường của khối, u0, u1, z0, z1}. Vách trong nhà: ô ở tường đối diện và ở tường gắn vách, phía trước mặt thiết bị.

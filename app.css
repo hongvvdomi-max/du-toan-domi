@@ -207,3 +207,4 @@ dialog a{color:inherit}
 body:has(#s-thiet-ke:not([hidden])) .wrap{max-width:1720px}
 #str-box>h4:first-child{margin:0}#str-box>h4{margin:10px 0 0}
 @media(max-width:600px){.v3-stage .v3-zoom{bottom:calc(var(--kh,44px) + 18px)}.v3-stage .v3-tags:not(.bd-pop){bottom:calc(var(--kh,44px) + 70px)}.v3-stage .v3-sun{bottom:calc(var(--kh,44px) + 18px)}}
+.dcg{margin:14px 0;padding:10px 12px;border-radius:9px;background:color-mix(in srgb,var(--sun) 8%,var(--bg));border:1px solid var(--line);display:grid;gap:8px}.dcg p{margin:0;font-weight:600;font-size:14.5px}.dcg>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,200px);gap:10px;align-items:center;font-size:14.5px}.dcg small{color:var(--mute);line-height:1.45}.dcg>div small{text-align:center}.dcg .seg{margin:0}.dcg .seg button{min-height:36px;padding:4px 6px}

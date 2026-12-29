@@ -19,7 +19,7 @@ Phần mềm nội bộ tính hệ điện mặt trời mái nhà: dự toán, h
    - **Thư viện trên mái**: máy nước nóng 120, 150, 200 lít, bồn inox đứng và ngang 1000, 1500, 2000 lít. Tấm pin tự né. Kích thước là số ước, sửa theo hàng thật.
    - **Nhiều nhà**: mỗi nhà một thẻ, mở thẻ nào sửa thẻ đó. Trong thẻ có mái (loại, kích thước, tầng), khung đỡ nếu là mái bằng, rồi tấm pin và chuỗi (hàng × cột), chia đều, lắp đầy mái. Các nhà đứng kề nhau hoặc nằm trên mái bằng của nhà khác, kéo trên bản đồ hoặc 3D để dời, cạnh tự hút vào nhau. Phụ kiện tính theo từng loại mái.
    - **Chuyển mái**: kéo tấm, chuỗi hoặc cả cụm thả sang mái khác, hoặc chọn ở ô Đang ở mái. Chuỗi đi trọn thì giữ nguyên, tấm lẻ ghép vào chuỗi còn thiếu ở mái mới. Mái đủ sức chứa mà cụm cũ nằm giữa thì tự dồn lại.
-   - **Dây các nhà**: DC và tiếp địa tự chọn đường ngắn, đi chung một cao độ dưới diềm mái về cùng chỗ xuống tủ DB. Bấm vào dây của một nhà rồi kéo thì chỉ dây nhà đó chạy, tới gần dây nhà khác thì tự nhập chung.
+   - **Dây các nhà**: Mặc định đi chung: dây ra khỏi mái từng nhà rồi gom vào một tuyến sát dưới diềm mái, xuống cùng một chỗ hoặc cùng trong hộp gen. Ở bước Đi dây khai được từng nhà đi chung hay đi riêng. Kéo đoạn ngang thì cả tuyến chung lên xuống, kéo đoạn đứng thì đổi chỗ ra khỏi mái của riêng nhà đó.
    - **Inverter và pin**: Solis, Deye, Huawei, Sungrow, Auxsol, Fox ESS; pin có thêm Dyness, Easyway. Pin áp cao và áp thấp được chặn khi ghép sai. Fox ESS P100 là máy liền pin, mỗi máy tự kèm 10 kWh.
    - **Chuột phải** (điện thoại là nhấn giữ) mở menu các việc với thứ đang trỏ: tấm, thiết bị, dây, nhà, vật cản hoặc nền trống.
    - Đi dây: bảng tính chọn dây và bảo vệ theo bộ IEC 60364, tương ứng TCVN 7447.
