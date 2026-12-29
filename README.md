@@ -9,6 +9,7 @@ Phần mềm nội bộ tính hệ điện mặt trời mái nhà: dự toán, h
 2. **Hiệu quả**: dòng tiền 10, 15, 20 năm, so sánh cỡ hệ, so sánh có pin và không pin.
 3. **Thiết kế**: bốn bước Mái, Thiết bị, Đi dây, Báo giá.
    - Bản đồ: bản web tự nhúng ảnh vệ tinh theo link Google Maps hoặc địa chỉ công trình, nút hình ngôi nhà đưa về giữa. Hoặc dán ảnh chụp vệ tinh, chỉnh tỷ lệ bằng một đoạn đã biết chiều dài, **Vẽ Mái** (mái đang có hiện sẵn, kéo mép hoặc góc để đổi kích thước, kéo trong mái để dời, hoặc chấm lại 3 điểm), nhà bên. Vật cản khai ở bước Mái. Tấm pin tự né vật cản.
+   - **Chia tấm theo mái**: nhà có từ hai mặt mái thì mỗi mặt một dòng, sửa thẳng số tấm và số chuỗi. Chia đều giữ nguyên tổng số tấm, chia lại cho các mặt đang có pin. Chỉ mặt nào đổi số tấm mới xếp lại.
    - **Khung thép, mái bằng**: khai độ dốc khung và chỗ thấp nhất cách sàn. Trên mái bằng, tấm xếp thành từng dãy có khung riêng, mỗi dãy a hàng × b tấm. Bấm nút Dãy để chọn và dời cả dãy, hoặc chọn một cụm a × b rồi dời riêng, khung, rail, dây và khối lượng thép đi theo. Mái bằng ghi 0 độ là đặt sát mái, không có khung.
    - **Nhà kết hợp**: nhà có nhiều loại mái thì khai từng Zone, mỗi Zone là một khối chữ nhật có một mái (tôn, ngói, bằng, khung thép). Zone đứng kề nhau hoặc chồng lên mái bằng của Zone khác, kéo trên bản đồ hoặc 3D để dời, cạnh tự hút vào nhau. Dây của mọi Zone về một khu inverter, phụ kiện tính theo từng loại mái.
    - Đi dây: bảng tính chọn dây và bảo vệ theo bộ IEC 60364, tương ứng TCVN 7447.

@@ -56,6 +56,30 @@ function planPV(C, W, zid, want, face = 'all') {
   F.forEach((f, i) => { if (!on[i]) return; const Q = fa(C, f), l = (cells[i] && (busy[i].length || walk(f)) ? pickCells(cells[i], on[i], Q.len, Q.f) : putOn(C, f, on[i])).map(({u, v, w, h}) => ({f, u, v, w, h})), m = splitStr(l.length, N).m; tagStrs(l, m, from); from += m; for (const j of zigzag(l)) out.push(l[j]); });
   return {zid, cells: out, n: out.length, m: from, cap, kwp: out.length * C.w / 1000, short: want !== Infinity && out.length < want};
 }
+// Chia tấm theo mái: mỗi mặt bao nhiêu tấm, mấy chuỗi. Chỉ mặt nào đổi số tấm thì xếp lại, mặt khác đứng yên.
+const faceMax = (C, f) => { const q = fa(C, f); return Math.min(capOn(C, f), q.max ?? Infinity); };
+function faceRows(C, W) {
+  const N = limOf(C, W, W.zones[0].id); return liveF(C).map(f => { const L = W.pvs.filter(p => p.f === f), by = {}; for (const p of L) by[p.s ?? ''] = (by[p.s ?? ''] ?? 0) + 1; const len = Object.keys(by).filter(Boolean).map(s => by[s]), n = L.length, m = len.length, lo = Math.ceil(n / N), ms = []; for (let i = Math.max(1, lo); n && i <= Math.max(lo, Math.min(lo + 3, Math.floor(n / 4))); i++) ms.push(i);
+    return {f, n, m, len, max: faceMax(C, f), ms, even: !by[''] && ms.includes(m) && Math.max(...len) - Math.min(...len) < 2}; }).filter(q => q.max || q.n);
+}
+// on: {mặt: số tấm}, ms: {mặt: số chuỗi}, bỏ trống thì tự chia chuỗi cho đều.
+function setFaces(C, W, on, ms = {}) {
+  const zid = W.zones[0].id, N = limOf(C, W, zid), rows = faceRows(C, W), room = {}; for (const q of rows) { const Q = fa(C, q.f), k = on[q.f] ?? q.n; room[Q.b ?? 0] = (room[Q.b ?? 0] ?? 0) + k; if (k > q.max && k > q.n) return `${roofName(C, q.f)} chỉ đủ chỗ cho ${q.max} tấm.`; if (C.F && room[Q.b] > Q.max && k > q.n) return `${Q.zone} đang giới hạn ${Q.max} tấm.`; } if (!rows.some(q => on[q.f] ?? q.n)) return 'Phải còn ít nhất một tấm pin.';
+  for (const q of rows) {
+    const f = q.f, n = on[f] ?? q.n, old = W.pvs.filter(p => p.f === f); if (n === q.n && !(f in ms)) continue; const ids = W.strs.filter(s => old.some(p => p.s === s.id)).map(s => s.id), at = old.length ? W.pvs.indexOf(old[0]) : W.pvs.length; let L = old;
+    if (n !== q.n) { const c = n ? putOn(C, f, n) : []; if (c.length < n) return `${roofName(C, f)} chỉ đủ chỗ cho ${c.length} tấm.`; L = zigzag(c).map((j, i) => ({id: old[i]?.id ?? nextId(W, 'pv'), f, u: c[j].u, v: c[j].v, r: 0, s: null, z: zid})); W.pvs = [...W.pvs.slice(0, at).filter(p => p.f !== f), ...L, ...W.pvs.slice(at).filter(p => p.f !== f)]; }
+    const l = L.map(p => boxOf(C, p)), m = !n ? 0 : ms[f] || splitStr(n, N).m; tagStrs(l, m, 0); const sid = Array.from({length: m}, (_, i) => { if (ids[i]) return ids[i]; const s = nextId(W, 'str'); W.strs.push({id: s, z: zid}); return s; }); L.forEach((p, i) => { p.s = sid[l[i].s]; });
+  }
+  tidy(W);
+}
+// Mặt đang có pin đã đầy mà vẫn ít tấm hơn mặt khác: muốn các mái bằng nhau thì phải bớt mặt kia.
+function tightFace(C, W, R = faceRows(C, W)) { const U = R.filter(q => q.n).sort((a, b) => a.n - b.n); return U.length > 1 && U[0].n >= U[0].max && U[U.length - 1].n - U[0].n > 1 ? U[0] : null; }
+// Chia đều tổng số tấm cho các mặt đang có pin. Mới có một mặt thì chia thêm sang mặt rộng nhất còn lại. Mặt nào hết chỗ thì phần dư sang mặt khác.
+function evenFaces(C, W) {
+  const R = faceRows(C, W), n = R.reduce((t, q) => t + q.n, 0), room = {}; let U = R.filter(q => q.n); if (U.length < 2) { const x = R.filter(q => !q.n && q.max).sort((a, b) => b.max - a.max)[0]; if (x) U = R.filter(q => q.n || q === x); } if (U.length < 2) return 'Chỉ có một mặt mái lắp được pin.';
+  const on = Object.fromEntries(R.map(q => [q.f, 0])); for (const q of U) room[fa(C, q.f).b ?? 0] = fa(C, q.f).max ?? Infinity; for (let k = 0; k < n; k++) { const q = U.filter(q => on[q.f] < Math.max(q.max, 0) && room[fa(C, q.f).b ?? 0] > 0).sort((a, b) => on[a.f] - on[b.f])[0]; if (!q) return 'Các mặt mái này không đủ chỗ để chia đều.'; on[q.f]++; room[fa(C, q.f).b ?? 0]--; }
+  if (R.every(q => q.n === on[q.f] && (q.even || !q.n))) { const t = tightFace(C, W); return t ? `${roofName(C, t.f)} chỉ đủ chỗ cho ${t.n} tấm, nên không chia đều hơn được.` : 'Các mái đang chia đều rồi.'; } return setFaces(C, W, on, Object.fromEntries(R.filter(q => on[q.f] && !q.even).map(q => [q.f, 0])));
+}
 // Đưa phương án vào danh sách. Tấm và chuỗi cũ của Zone được dùng lại tên theo thứ tự, thiếu mới đặt tên mới.
 function applyPV(C, W, P) {
   const old = W.pvs.filter(p => p.z === P.zid).map(p => p.id), os = W.strs.filter(s => s.z === P.zid).map(s => s.id), ids = Array.from({length: P.m}, (_, i) => os[i] ?? nextId(W, 'str')), at = W.strs.findIndex(s => s.z === P.zid), rest = W.strs.filter(s => s.z !== P.zid), k = at < 0 ? rest.length : W.strs.slice(0, at).filter(s => s.z !== P.zid).length;
@@ -204,4 +228,4 @@ function objectsOf(R, W, {V = {}, D = {}} = {}) {
   return {list: out, boq, link: L, D: dev, T};
 }
 const VNn2 = x => (+x).toLocaleString('vi-VN', {maximumFractionDigits: 2});
-if (typeof module !== 'undefined') module.exports = {blockPick, lineOf, pack, unpack, ctxOf, sigOf, freeze, layoutOf, badPv, nudge, planPV, applyPV, resizePV, settle, fixBad, turnPv, facePv, copyPv, delPv, setStr, joinLoose, splitZone, shapeStr, addStr, newZone, toZone, delZone, zoneOfDev, linkInv, strInfo, objectsOf, boxOf, limOf, SRC};
+if (typeof module !== 'undefined') module.exports = {faceRows, setFaces, evenFaces, tightFace, blockPick, lineOf, pack, unpack, ctxOf, sigOf, freeze, layoutOf, badPv, nudge, planPV, applyPV, resizePV, settle, fixBad, turnPv, facePv, copyPv, delPv, setStr, joinLoose, splitZone, shapeStr, addStr, newZone, toZone, delZone, zoneOfDev, linkInv, strInfo, objectsOf, boxOf, limOf, SRC};
