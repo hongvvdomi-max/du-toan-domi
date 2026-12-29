@@ -5,6 +5,9 @@ const TAGS = [
   ['bess', 'Pin lưu trữ', '#6b7785'], ['vach', 'Vách thiết bị', '#cfc8ba'], ['truc', 'Hộp gen, ống xuống', '#8f9aa3'], ['mang', 'Máng cáp', '#a6b1b9'], ['dc', 'Cáp DC', LOOK.dc], ['grid', 'Cáp AC GRID', LOOK.grid], ['back', 'Cáp AC Backup', LOOK.back], ['ct', 'Cáp CT, BMS', LOOK.ct], ['pe', 'Tiếp địa', LOOK.pe], ['luoi', 'Công tơ, điện lưới', LOOK.luoi], ['nt', 'Đèn, nội thất', '#e8c26a'], ['nen', 'Ảnh nền, nhà bên', '#7d8f6b'], ['dat', 'Đường, vỉa hè, cổng', '#5d6468'], ['nb', 'Nhà xung quanh', '#b9b4a8'],
 ];
 
+// Khung thiết kế có thể nằm ở cửa sổ riêng. Trình nghe sự kiện và phép tìm phần tử luôn chạy trên mọi cửa sổ đang mở.
+const DOCS = [document], docL = [], docOn = (t, f, o) => { docL.push([t, f, o]); for (const d of DOCS) d.addEventListener(t, f, o); }, qsa = q => DOCS.flatMap(d => [...d.querySelectorAll(q)]), qs = q => { for (const d of DOCS) { const e = d.querySelector(q); if (e) return e; } return null; }, docNow = () => DOCS.find(d => d !== document && d.hasFocus()) ?? document, act = () => docNow().activeElement;
+{ const f0 = requestAnimationFrame.bind(window), c0 = cancelAnimationFrame.bind(window), W = () => DOCS[1]?.defaultView; window.requestAnimationFrame = f => W() ? W().requestAnimationFrame(f) + 1e9 : f0(f); window.cancelAnimationFrame = i => i > 1e9 ? W()?.cancelAnimationFrame(i - 1e9) : c0(i); }      // cửa sổ chính bị che khuất thì 3D vẫn chạy
 // 'map' là bản vẽ trên ảnh vệ tinh, do ban-do.js dựng. Các góc còn lại do View3D dựng.
 const SCENES = [['map', 'Bản đồ'], ['dat', 'Tổng thể'], ['plan', 'Mặt bằng mái'], ['cat', 'Mặt cắt'], ['xray', 'Đường dây'], ['inv', 'Cụm inverter'], ['main', 'Tủ Tổng']];
 const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
@@ -297,7 +300,7 @@ function View3D(stage, on) {
   // Tính dần từng tấm để máy không khựng. done nhận danh sách tấm bị che cùng vật che.
   function shadeRun(L, done) {
     const my = ++shN; if (!root || !R.n || !L.length) return done([]); const {B, who} = blockers(), S = R.layout.flatMap((l, f) => l.map(q => [f, q])), g = S.length > 240 ? [[.06, .06], [.94, .06], [.5, .5], [.06, .94], [.94, .94]] : [.06, .5, .94].flatMap(a => [.06, .5, .94].map(b => [a, b])), out = []; let i = 0;
-    const step = () => { if (my !== shN) return; const t0 = performance.now(); while (i < S.length && performance.now() - t0 < 14) { const [f, q] = S[i++], m = pvMatrix(f, q.u, q.v, lf(f), q.w, q.h), n = V3().setFromMatrixColumn(m, 2).normalize().toArray(), it = ngItem(B, g.map(([a, b]) => V3(a, b, .06).applyMatrix4(m).toArray()), n, L); out.push({f, id: q.id, u: q.u + q.w / 2, v: q.v + q.h / 2, m, hit: it.hit, phut: it.phut, sun: it.sun, lost: it.lost, by: [...it.by].map(([c, k]) => [who[c], k]).sort((a, b) => b[1] - a[1])}); } i < S.length ? setTimeout(step, 0) : done(out); }; step();
+    const step = () => { if (my !== shN) return; const t0 = performance.now(); while (i < S.length && performance.now() - t0 < 14) { const [f, q] = S[i++], m = pvMatrix(f, q.u, q.v, lf(f), q.w, q.h), n = V3().setFromMatrixColumn(m, 2).normalize().toArray(), it = ngItem(B, g.map(([a, b]) => V3(a, b, .06).applyMatrix4(m).toArray()), n, L); out.push({f, id: q.id, u: q.u + q.w / 2, v: q.v + q.h / 2, m, hit: it.hit, phut: it.phut, sun: it.sun, lost: it.lost, by: [...it.by].map(([c, k]) => [who[c], k]).sort((a, b) => b[1] - a[1])}); } i < S.length ? requestAnimationFrame(step) : done(out); }; step();
   }
   // Tô vàng, cam, đỏ theo tổng giờ bị che trong ngày. L: tấm bị che, tag: nhãn khung giờ của từng cụm.
   function shadeShow(L, tag) {
@@ -408,7 +411,7 @@ function View3D(stage, on) {
     arrange(S, w, h, [...stage.querySelectorAll('.v3-bar,.v3-kit,.v3-zoom,.v3-lab,.v3-sun,.v3-shl button:not([hidden])')].map(e => ({x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight})).concat(grips.filter(e => e.visible).map(e => toPx(e.position)).filter(Boolean).map(([x, y]) => ({x: x - 17, y: y - 17, w: 34, h: 34}))), true).forEach((o, i) => { const e = labels.children[i]; e.hidden = !!o.off; if (o.off) return; e.style.transform = `translate(${o.bx.toFixed(1)}px,${o.by.toFixed(1)}px)`; if (Math.hypot(o.x - o.lx, o.y - o.ly) > 5) L.push(`M${o.x.toFixed(1)} ${o.y.toFixed(1)}L${o.lx.toFixed(1)} ${o.ly.toFixed(1)}`); });
     lead.setAttribute('d', L.join(''));
   }
-  function resize() { const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return; gl.setPixelRatio(Math.min(devicePixelRatio, 2)); gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); draw(); }
+  function resize() { const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return; gl.setPixelRatio(Math.min((stage.ownerDocument.defaultView ?? window).devicePixelRatio, 2)); gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); draw(); }
   new ResizeObserver(() => { const a = cam.aspect; resize(); if (root && Math.abs(a - cam.aspect) > .3 && current && SCENES.some(s => s[0] === current)) go(current, true); }).observe(stage);
 
   // ----- Góc nhìn -----
@@ -528,7 +531,7 @@ function View3D(stage, on) {
     outline(!ok); draw(); on.live?.(T, ok);
   });
   const stop = e => { if (down && !drag?.on && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && e.target === canvas && e.type === 'pointerup' && (!drag || !drag.on)) { if (rule) dimTap(e); else if (drag?.tap) select({dev: drag.tap}); else if (drag?.box || !drag) select(hit(e, true), e.shiftKey || e.ctrlKey || e.metaKey); else if (drag.pv) select(hit(e), e.ctrlKey || e.metaKey); } down = null; if (!drag) return; if (drag.cat != null && e.pointerType !== 'mouse') hotCat(null); const g = drag, moved = drag.on, by = drag.map && drag.d; drag = null; ctl.enabled = true; if (g.box) { frame(); if (moved) on.pickMany?.(inBox(g.b0, g.box), e.ctrlKey || e.metaKey); return; } if (g.ob != null) { if (g.obs) on.obs?.(g.obs); return; } if (g.zone) { ghostZ = null; if (moved && g.zs) on.zones?.(g.zs, g.zone); return; } if (by) return on.slide?.(...by); if (g.to) { ghost(); return on.drop?.(g.to.f, [g.to.u, g.to.v]); } if (moved) { relayout(true); on.moved?.(); if (g.vach && rigAt(G, D).w !== g.w0) seeRig(); } };
-  addEventListener('pointerup', stop); addEventListener('pointercancel', stop);
+  docOn('pointerup', stop); docOn('pointercancel', stop);
   canvas.addEventListener('keydown', e => {
     const a = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]}[e.key]; if (e.ctrlKey || e.metaKey) return; if (!a && !'+=-'.includes(e.key)) return; e.preventDefault(); if (!a) return zoom(e.key === '-' ? 1.2 : 1 / 1.2);
     if (sel?.vach || sel?.truc) return on.nud?.(...a);

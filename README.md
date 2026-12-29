@@ -47,7 +47,7 @@ Mọi thay đổi tự lưu vào danh sách trong trình duyệt. Bản nội b�
 
 | File | Việc |
 |---|---|
-| `index.html`, `app.css`, `app.js` | Giao diện bốn tab, bảng đơn giá, lưu công trình |
+| `index.html`, `app.css`, `app.js` | Giao diện bốn tab, bảng đơn giá, lưu công trình, tách khung thiết kế ra cửa sổ riêng |
 | `calc.js` | Thiết bị, sản lượng, tiền điện, vật tư, chia chuỗi, né vật cản |
 | `nha.js` | Nhiều nhà: xếp chỗ các nhà, mặt mái, chia tấm, hình khối |
 | `vach.js` | Vách thiết bị, trục xuống, mặt cắt, khu đất |
