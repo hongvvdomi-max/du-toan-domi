@@ -66,7 +66,7 @@ function zPut(zs, id, o) {
 function zRoofs(o) {
   const F = [], az0 = ZSUN[o.huong ?? 'N'] ?? 180;
   o.zs.forEach((z, b) => { const n = zFaces(z), s = zSlope(z), pt = zTilt(z), t = pt * Math.PI / 180, f = {...fitFace(z.len, s, o.panel, z.roofT, o.dir, o.edge, frOf(z)), rail: o.rail}, cut = o.zs.filter(q => q.on === z.id).map(q => { const B = zBox(q), [p, r] = [zIn(z, B.x, B.y), zIn(z, B.x + B.w, B.y + B.d)]; return {f: b * ZF, u: Math.min(p[0], r[0]), v: Math.min(p[1], r[1]), w: Math.abs(p[0] - r[0]), d: Math.abs(p[1] - r[1]), h: 3, n: q.name, cut: q.id}; });
-    for (let i = 0; i < ZF; i++) { const az = ((az0 - 90 * ((i ? 2 : 0) + (z.r || 0))) % 360 + 360) % 360; F.push({k: b * ZF + i, b, i, id: z.id, zone: z.name, len: z.len, s, f, roofT: z.roofT, edge: o.edge, dead: i >= n, two: n === 2, cut, az, pt, sun: Math.cos(t) - .3 * Math.sin(t) * Math.cos(az * Math.PI / 180), max: z.max || Infinity}); } });
+    for (let i = 0; i < ZF; i++) { const az = ((az0 - 90 * ((i ? 2 : 0) + (z.r || 0))) % 360 + 360) % 360; F.push({...(z.fr && {fr: z.fr}), k: b * ZF + i, b, i, id: z.id, zone: z.name, len: z.len, s, f, roofT: z.roofT, edge: o.edge, dead: i >= n, two: n === 2, cut, az, pt, sun: Math.cos(t) - .3 * Math.sin(t) * Math.cos(az * Math.PI / 180), max: z.max || Infinity}); } });
   return F;
 }
 // Chia n tấm: mặt nào hứng nắng tốt hơn lắp trước, hai mặt như nhau của một Zone thì chia đều, không để lại nhóm dưới 4 tấm.
@@ -83,7 +83,7 @@ function zShare(F, caps, n, per) {
 // Mỗi Zone có hình học riêng (B[i].G, tính như nhà một mái), rồi đặt vào chỗ của nó. Tường ngoài của các Zone mặt đất nối thành một vòng,
 // thiết bị và máng cáp bám theo vòng này nên đi qua chỗ nối hai Zone như trên một bức tường liền.
 function zGeom(R) {
-  const zs = R.zs, B = zs.map((z, i) => { const L = {...R, F: undefined, zs: undefined, roofT: z.roofT, len: z.len, s: R.F[i * ZF].s, faces: zFaces(z), f: R.F[i * ZF].f, floors: Math.max(1, Math.min(8, z.floors || 1)), floorH: z.floorH ?? R.floorH, pitch: zPitch(z), leg: z.roofT === 'khung' ? legOf('khung', z.leg ?? R.leg) : R.leg, layout: (R.layout ?? []).slice(i * ZF, i * ZF + zFaces(z)), obs: (R.obs ?? []).filter(o => Math.floor((o.f || 0) / ZF) === i).map(o => ({...o, f: (o.f || 0) % ZF})), id: z.id}; return {i, z, R: L, G: geom(L), z0: 0}; });
+  const zs = R.zs, B = zs.map((z, i) => { const L = {...R, F: undefined, zs: undefined, roofT: z.roofT, len: z.len, s: R.F[i * ZF].s, faces: zFaces(z), f: R.F[i * ZF].f, fr: z.fr, floors: Math.max(1, Math.min(8, z.floors || 1)), floorH: z.floorH ?? R.floorH, pitch: zPitch(z), leg: z.roofT === 'khung' ? legOf('khung', z.leg ?? R.leg) : R.leg, layout: (R.layout ?? []).slice(i * ZF, i * ZF + zFaces(z)), obs: (R.obs ?? []).filter(o => Math.floor((o.f || 0) / ZF) === i).map(o => ({...o, f: (o.f || 0) % ZF})), id: z.id}; return {i, z, R: L, G: geom(L), z0: 0}; });
   for (const b of B) { const h = b.z.on && B.find(q => q.z.id === b.z.on); if (h) { b.host = h; b.z0 = h.G.H; } b.H = b.z0 + b.G.H; b.put = p => [...zOut(b.z, p[0], p[1]), p[2] + b.z0]; b.rot = w => (w + (b.z.r || 0)) % 4; }
   const ground = B.filter(b => !b.host), boxes = ground.map(b => zBox(b.z)), N4 = [[0, -1], [1, 0], [0, 1], [-1, 0]];
   // Cạnh ngoài: bỏ đoạn tường bị Zone khác áp sát.
@@ -104,8 +104,8 @@ function zGeom(R) {
     name: i => `${W[i].b.z.name}, ${WALLS[side(i)].toLowerCase()}`, seat: i => side(i), boxes};
 }
 // Vị trí thiết bị lưu theo Zone và tường của Zone, nên dời Zone thì thiết bị đi theo. Đổi qua lại với số thứ tự đoạn tường ngoài.
-const wallOf = (G, p) => { if (!G.B) return p; const L = G.walls.map((s, i) => ({s, i})), z = p.b ?? G.B[0].z.id, on = L.filter(q => q.s.b.z.id === z && q.s.w === p.w), hit = on.find(q => p.u >= q.s.a - .01 && p.u <= q.s.a + q.s.len + .01) ?? on.sort((a, b) => b.s.len - a.s.len)[0]; return hit ? {...p, w: hit.i, u: p.u - hit.s.a} : null; };
-const saveWall = (G, q) => { const o = {w: q.w, u: +q.u.toFixed(3), z: +q.z.toFixed(3)}; if (!G.B) return o; const s = G.walls[q.w]; return {...o, b: s.b.z.id, w: s.w, u: +(q.u + s.a).toFixed(3)}; };
+const wallOf = (G, p) => { if (p.v) return G.V ? {...p, w: G.V.pw} : null; if (!G.B) return p; const L = G.walls.map((s, i) => ({s, i})), z = p.b ?? G.B[0].z.id, on = L.filter(q => q.s.b.z.id === z && q.s.w === p.w), hit = on.find(q => p.u >= q.s.a - .01 && p.u <= q.s.a + q.s.len + .01) ?? on.sort((a, b) => b.s.len - a.s.len)[0]; return hit ? {...p, w: hit.i, u: p.u - hit.s.a} : null; };
+const saveWall = (G, q) => { const o = {w: q.w, u: +q.u.toFixed(3), z: +q.z.toFixed(3)}; if (G.V && q.w === G.V.pw) return {v: 1, u: o.u, z: o.z}; if (!G.B) return o; const s = G.walls[q.w]; return {...o, b: s.b.z.id, w: s.w, u: +(q.u + s.a).toFixed(3)}; };
 // Đoạn tường ngoài gần điểm (x, y) nhất. Danh sách khối để vẽ: nhà một mái cũng coi là một khối đứng tại chỗ.
 const nearW = (G, x, y) => { if (!G.B) { const d = [-y, x - G.L, y - G.W, -x]; return d.indexOf(Math.max(...d)); } let b = 0, m = 1e9; G.walls.forEach((s, i) => { const t = [-s.n[1], s.n[0]], a = (x - s.p[0]) * t[0] + (y - s.p[1]) * t[1], o = (x - s.p[0]) * s.n[0] + (y - s.p[1]) * s.n[1], d = Math.hypot(Math.max(0, -a, a - s.len), o) + (o < -.01 ? .05 : 0); if (d < m - 1e-6) { m = d; b = i; } }); return b; };
 const blocksOf = (R, G) => G.B ?? [{i: 0, R, G, z0: 0, put: p => p, z: {id: '', name: 'Nhà', roofT: R.roofT}}];
@@ -114,5 +114,5 @@ const faceOK = (R, f) => R.F ? !!R.F[f] && !R.F[f].dead : f < (flatRoof(R.roofT)
 const deckAt = (G, f, u, v) => { const b = blockOf3(G, f), g = b?.G ?? G, p = g.flat ? [u, v * Math.cos(g.ph), g.H] : g.roof(b ? f % ZF : f, u, v, 0); return b ? b.put(p) : p; };
 // Khối đứng ngay dưới điểm (x, y), khối chồng bên trên được ưu tiên.
 const blockAt = (G, x, y, e = .025) => G.B?.filter(b => { const q = zBox(b.z); return x > q.x - e && x < q.x + q.w + e && y > q.y - e && y < q.y + q.d + e; }).sort((a, b) => b.z0 - a.z0)[0];
-const wallName = (G, w) => G.name ? G.name(w) : WALLS[w], wallSide = (G, w) => G.side ? G.side(w) : w;
-if (typeof module !== 'undefined') module.exports = {ZF, zTilt, zCol, zText, ROOFCOL, zFaces, zPitch, zSlope, zBox, zOut, zIn, zArea, zArrange, zPut, zRoofs, zShare, zGeom, wallOf, saveWall, nearW, faceOK, deckAt, blockAt, blkIn, blocksOf, wallName, wallSide};
+const onV = (G, w) => !!G.V && w === G.V.pw, wallName = (G, w) => onV(G, w) ? G.V.k === 'hoc' ? 'hốc âm trong tường' : 'vách thiết bị' : G.name ? G.name(w) : WALLS[w], wallSide = (G, w) => onV(G, w) ? G.V.side : G.side ? G.side(w) : w;
+if (typeof module !== 'undefined') module.exports = {ZF, onV, zTilt, zCol, zText, ROOFCOL, zFaces, zPitch, zSlope, zBox, zOut, zIn, zArea, zArrange, zPut, zRoofs, zShare, zGeom, wallOf, saveWall, nearW, faceOK, deckAt, blockAt, blkIn, blocksOf, wallName, wallSide};

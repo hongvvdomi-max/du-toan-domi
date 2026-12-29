@@ -11,6 +11,11 @@ Phần mềm nội bộ tính hệ điện mặt trời mái nhà: dự toán, h
    - Bản đồ: bản web tự nhúng ảnh vệ tinh theo link Google Maps hoặc địa chỉ công trình, nút hình ngôi nhà đưa về giữa. Hoặc dán ảnh chụp vệ tinh, chỉnh tỷ lệ bằng một đoạn đã biết chiều dài, **Vẽ Mái** (mái đang có hiện sẵn, kéo mép hoặc góc để đổi kích thước, kéo trong mái để dời, hoặc chấm lại 3 điểm), nhà bên. Vật cản khai ở bước Mái. Tấm pin tự né vật cản.
    - **Chia tấm theo mái**: nhà có từ hai mặt mái thì mỗi mặt một dòng, sửa thẳng số tấm và số chuỗi. Chia đều giữ nguyên tổng số tấm, chia lại cho các mặt đang có pin. Chỉ mặt nào đổi số tấm mới xếp lại.
    - **Khung thép, mái bằng**: khai độ dốc khung và chỗ thấp nhất cách sàn. Trên mái bằng, tấm xếp thành từng dãy có khung riêng, mỗi dãy a hàng × b tấm. Bấm nút Dãy để chọn và dời cả dãy, hoặc chọn một cụm a × b rồi dời riêng, khung, rail, dây và khối lượng thép đi theo. Mái bằng ghi 0 độ là đặt sát mái, không có khung.
+   - **Mẫu khung**: áp mái thấp, một dốc, hai dốc, khung cao, tam giác nhôm, đối trọng. Bấm vào khung trên 3D rồi chọn Thay đổi. Hai dốc, tam giác nhôm và đối trọng dùng cho mái bằng. Giá theo mẫu là giá bán tạm, số cân nặng là số ước.
+   - **Vách thiết bị**: vách trong nhà vuông góc với tường, hốc âm vào tường, hoặc lắp trên tường ngoài. Tủ, inverter, pin nằm trên vách và đi theo khi kéo vách sang tường khác, nhà khác. Tường ngoài được khoét để nhìn vào.
+   - **Dây từ mái xuống**: ống ngoài tường hoặc hộp gen trong nhà, kéo được. Cáp DC và dây PE đi theo và đo mét theo đường này.
+   - **Góc Mặt cắt và Khu đất**: mặt cắt có thanh chỉnh góc mở, kéo chấm cam để dời và xoay. Khu đất có đường, vỉa hè, cổng, trụ điện và công tơ nằm phía đường.
+   - **Thư viện trên mái**: máy nước nóng 120, 150, 200 lít, bồn inox đứng và ngang 1000, 1500, 2000 lít. Tấm pin tự né. Kích thước là số ước, sửa theo hàng thật.
    - **Nhiều nhà**: mỗi nhà một thẻ, mở thẻ nào sửa thẻ đó. Trong thẻ có mái (loại, kích thước, tầng), khung đỡ nếu là mái bằng, rồi tấm pin và chuỗi (hàng × cột), chia đều, lắp đầy mái. Các nhà đứng kề nhau hoặc nằm trên mái bằng của nhà khác, kéo trên bản đồ hoặc 3D để dời, cạnh tự hút vào nhau. Phụ kiện tính theo từng loại mái.
    - **Chuyển mái**: kéo tấm, chuỗi hoặc cả cụm thả sang mái khác, hoặc chọn ở ô Đang ở mái. Chuỗi đi trọn thì giữ nguyên, tấm lẻ ghép vào chuỗi còn thiếu ở mái mới. Mái đủ sức chứa mà cụm cũ nằm giữa thì tự dồn lại.
    - **Dây các nhà**: DC và tiếp địa tự chọn đường ngắn, đi chung một cao độ dưới diềm mái về cùng chỗ xuống tủ DB. Bấm vào dây của một nhà rồi kéo thì chỉ dây nhà đó chạy, tới gần dây nhà khác thì tự nhập chung.
@@ -44,6 +49,7 @@ Mọi thay đổi tự lưu vào danh sách trong trình duyệt. Bản nội b�
 | `index.html`, `app.css`, `app.js` | Giao diện bốn tab, bảng đơn giá, lưu công trình |
 | `calc.js` | Thiết bị, sản lượng, tiền điện, vật tư, chia chuỗi, né vật cản |
 | `nha.js` | Nhiều nhà: xếp chỗ các nhà, mặt mái, chia tấm, hình khối |
+| `vach.js` | Vách thiết bị, trục xuống, mặt cắt, khu đất |
 | `dien.js` | Chọn dây, CB, PE, ống luồn, bảng tính điện |
 | `model.js` | Hình học nhà, khung thép, vị trí thiết bị, đường dây |
 | `doi-tuong.js` | Đối tượng có ID, nhóm tấm pin, chuỗi, bố trí tự động, nguồn khối lượng |

@@ -208,7 +208,17 @@ function BanDo(stage, on) {
     mode: setMode, drawZone(id) { mz = id; pts = []; cur = null; if (mode === 'mai') on.zone(id); help(); draw(); on.mode(mode); }, get mz() { return mz; }, zoom, setSel(o) { pick = o; if (mode === 'mai' && o.zone) mz = o.zone; draw(); }, fit() { fit(); draw(); }, home, pick(k) { sel = k; draw(); }, get state() { return {mode, sel, v, P, live}; }, dims: {list: () => dims.map(([a, b]) => ({d: Math.hypot(b[0] - a[0], b[1] - a[1])})), del(i) { i == null ? dims = [] : dims.splice(i, 1); if (i == null) pts = []; if (R && v) draw(); }}, clear() { pts = []; cur = null; mode = ''; help(); draw(); on.mode(''); svg.style.cursor = ''; },
   };
 }
-const OBS_N = [['Bồn nước', 1.6], ['Giếng trời', .3], ['Tum thang', 2.7], ['Cục nóng', .8], ['Vật cản khác', 1]];
+// Thư viện vật đặt trên mái: [tên, cao, cỡ {w dọc nóc, d theo dốc, kg khi đầy nước, g nhóm}]. Cỡ bồn và máy nước nóng là cỡ phổ biến ước theo dung tích, sửa được sau khi đặt.
+const OBS_N = [['Bồn nước', 1.6], ['Giếng trời', .3], ['Tum thang', 2.7], ['Cục nóng', .8], ['Vật cản khác', 1],
+  ...[[120, 1.2, 190], [150, 1.4, 230], [200, 1.75, 300]].map(([l, w, kg]) => [`Máy nước nóng ${l} lít`, 1.3, {w, d: 1.98, kg, g: 'Máy nước nóng mặt trời'}]),
+  ...[[1000, .96, 1.45, 1040], [1500, 1.14, 1.55, 1555], [2000, 1.14, 2.05, 2070]].map(([l, r, h, kg]) => [`Bồn inox đứng ${l} lít`, h, {w: r, d: r, kg, g: 'Bồn inox đứng'}]),
+  ...[[1000, .96, 1.5, 1045], [1500, 1.14, 1.55, 1560], [2000, 1.14, 1.95, 2075]].map(([l, r, w, kg]) => [`Bồn inox ngang ${l} lít`, r, {w, d: r, kg, g: 'Bồn inox ngang'}])];
+const obsLib = n => OBS_N.find(x => x[0] === n), obsGroups = () => { const g = new Map(); for (const x of OBS_N) { const k = x[2]?.g ?? 'Vật khác'; g.has(k) ? g.get(k).push(x) : g.set(k, [x]); } return [...g].sort((a, b) => (a[0] === 'Vật khác') - (b[0] === 'Vật khác')); };
+const obsOpts = v => obsGroups().map(([g, L]) => `<optgroup label="${g}">${L.map(([n]) => `<option ${n === v ? 'selected' : ''}>${n}</option>`).join('')}</optgroup>`).join('');
+// Đổi loại: loại có cỡ sẵn thì lấy cỡ đó, giữ tâm cũ và không để lọt ra ngoài mái.
+function obsAs(o, n, F) { const x = obsLib(n) ?? [n, o.h], r = v => +v.toFixed(2), w = r(Math.min(x[2]?.w ?? o.w, F.len)), d = r(Math.min(x[2]?.d ?? o.d, F.s)), cl = (v, m) => r(Math.max(0, Math.min(m, v))); return {...o, n, h: x[1], w, d, u: cl(o.u + (o.w - w) / 2, F.len - w), v: cl(o.v + (o.d - d) / 2, F.s - d)}; }
+// Chỗ trống cho vật mới: gần nóc, từ giữa mái ra hai bên, không đè vật đã có.
+function obsFree(F, L, w, d) { const r = v => +v.toFixed(2), us = Array.from({length: 41}, (_, i) => (F.len - w) / 2 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (F.len - w) / 40).filter(u => u >= -1e-6 && u <= F.len - w + 1e-6); for (let v = F.s - d - .3; v >= .1; v -= .3) for (const u of us) if (!L.some(o => u < o.u + o.w + .2 && o.u < u + w + .2 && v < o.v + o.d + .2 && o.v < v + d + .2)) return {u: r(u), v: r(v)}; return {u: r(Math.max(0, (F.len - w) / 2)), v: r(Math.max(0, F.s - d - .3))}; }
 // Đoạn dời (dx, dy) trong nhà đổi ra đoạn dời trên mặt mái f: dọc nóc và theo dốc.
 function faceBy(R, G, f, dx, dy) { if (!G.B) return [dx, (f ? -dy : dy) / Math.cos(G.ph)]; const b = G.B[Math.floor(f / ZF)], o = zIn(b.z, 0, 0), q = zIn(b.z, dx, dy); return [q[0] - o[0], (f % ZF ? -1 : 1) * (q[1] - o[1]) / Math.cos(b.G.ph)]; }
 function moveObs(R, i, dx, dy) { const o = R.obs[i], f = o.f || 0, Q = fa(R, f), d = faceBy(R, geom(R), f, dx, dy), x = q => +q.toFixed(2); return R.obs.map((q, j) => j === i ? {...o, u: x(Math.max(0, Math.min(Q.len - o.w, o.u + d[0]))), v: x(Math.max(0, Math.min(Q.s - o.d, o.v + d[1])))} : q); }

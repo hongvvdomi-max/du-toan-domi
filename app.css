@@ -173,3 +173,6 @@ dialog a{color:inherit}
 .phs{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:10px 0 2px;font-size:15px}.phs span{color:var(--mute)}.phs label{display:flex;gap:7px;align-items:center;margin:0;font-size:15px;min-height:34px;cursor:pointer}.phs input{width:19px;height:19px;margin:0;accent-color:var(--on)}.grp{margin-top:14px}.rz{display:block;margin:8px 0}
 #v3-stage,#m-stage{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 #v3-sel .hint,#m-sel .hint{margin-top:10px}
+.sld{display:block;margin-top:12px}.sld output{float:right;font-weight:600;font-variant-numeric:tabular-nums}.sld input{display:block}
+.lib{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:12px;align-items:center}.lib .ghost{margin:0}
+@media(max-width:1500px){#v3-scenes button{padding-inline:5px;font-size:12.5px}}

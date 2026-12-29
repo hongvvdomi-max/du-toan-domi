@@ -2,24 +2,24 @@
 'use strict';
 const TAGS = [
   ['nha', 'Nhà và mái', '#b9bfc4'], ['pv', 'Tấm pin', '#1d3f73'], ['rail', 'Rail, khung đỡ', '#8f9aa3'], ['inv', 'Inverter', '#005bac'], ['tu', 'Tủ điện', '#ff6b00'],
-  ['bess', 'Pin lưu trữ', '#6b7785'], ['mang', 'Máng cáp', '#a6b1b9'], ['dc', 'Cáp DC', LOOK.dc], ['grid', 'Cáp AC GRID', LOOK.grid], ['back', 'Cáp AC Backup', LOOK.back], ['ct', 'Cáp CT, BMS', LOOK.ct], ['pe', 'Tiếp địa', LOOK.pe], ['luoi', 'Công tơ, điện lưới', LOOK.luoi], ['nt', 'Đèn, nội thất', '#e8c26a'], ['nen', 'Ảnh nền, nhà bên', '#7d8f6b'],
+  ['bess', 'Pin lưu trữ', '#6b7785'], ['vach', 'Vách thiết bị', '#cfc8ba'], ['truc', 'Hộp gen, ống xuống', '#8f9aa3'], ['mang', 'Máng cáp', '#a6b1b9'], ['dc', 'Cáp DC', LOOK.dc], ['grid', 'Cáp AC GRID', LOOK.grid], ['back', 'Cáp AC Backup', LOOK.back], ['ct', 'Cáp CT, BMS', LOOK.ct], ['pe', 'Tiếp địa', LOOK.pe], ['luoi', 'Công tơ, điện lưới', LOOK.luoi], ['nt', 'Đèn, nội thất', '#e8c26a'], ['nen', 'Ảnh nền, nhà bên', '#7d8f6b'], ['dat', 'Đường, vỉa hè, cổng', '#5d6468'],
 ];
 
 // 'map' là bản vẽ trên ảnh vệ tinh, do ban-do.js dựng. Các góc còn lại do View3D dựng.
-const SCENES = [['map', 'Bản đồ'], ['all', 'Tổng thể'], ['plan', 'Mặt bằng mái'], ['xray', 'Đường dây'], ['inv', 'Cụm inverter'], ['main', 'Tủ Tổng']];
+const SCENES = [['map', 'Bản đồ'], ['all', 'Tổng thể'], ['plan', 'Mặt bằng mái'], ['cat', 'Mặt cắt'], ['xray', 'Đường dây'], ['inv', 'Cụm inverter'], ['main', 'Tủ Tổng'], ['dat', 'Khu đất']];
 const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
 let libs3; const load3 = () => libs3 ??= loadScript('three.min.js').then(() => loadScript('OrbitControls.js'));
 
 function View3D(stage, on) {
   const T3 = THREE, V3 = (...a) => new T3.Vector3(...a), hex = h => new T3.Color(h).convertSRGBToLinear();
   const gl = new T3.WebGLRenderer({antialias: true, alpha: true, preserveDrawingBuffer: false});
-  gl.outputEncoding = T3.sRGBEncoding; gl.shadowMap.enabled = true; gl.shadowMap.type = T3.PCFSoftShadowMap;
+  gl.outputEncoding = T3.sRGBEncoding; gl.localClippingEnabled = true; gl.shadowMap.enabled = true; gl.shadowMap.type = T3.PCFSoftShadowMap;
   const canvas = gl.domElement, scene = new T3.Scene(), cam = new T3.PerspectiveCamera(32, 1, .1, 4000); cam.up.set(0, 0, 1);
   canvas.tabIndex = 0; canvas.setAttribute('role', 'application'); canvas.setAttribute('aria-label', 'Mô hình 3D. Phím mũi tên để xoay, cộng trừ để phóng to thu nhỏ. Khi đã chọn một thiết bị, phím mũi tên dời thiết bị đó, phím Esc để thôi chọn.');
   stage.prepend(canvas); const labels = stage.querySelector('.v3-labels'), lead = stage.querySelector('.v3-lead path');
   const ctl = new T3.OrbitControls(cam, canvas); ctl.maxPolarAngle = Math.PI; ctl.minDistance = .3; ctl.maxDistance = 1500; ctl.mouseButtons.MIDDLE = T3.MOUSE.ROTATE; ctl.screenSpacePanning = true; ctl.addEventListener('change', () => draw());
   scene.add(new T3.HemisphereLight(0xffffff, 0xcfd0cc, .8)); const sun = new T3.DirectionalLight(0xfffaf2, .55); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .02; scene.add(sun, sun.target);
-  let R, V, G, D = [], T = [], root, parts = {}, picks = [], sel = null, xray = false, hide = new Set(), mark = null, color, current = 'all', labelMode = 1, shape = '', spot0, anim = 0, mapOn = false;
+  let R, V, G, D = [], T = [], root, parts = {}, picks = [], sel = null, xray = false, hide = new Set(), mark = null, color, current = 'all', labelMode = 1, shape = '', kind = 'all', cutC = null, spot0, anim = 0, mapOn = false;
 
   // ----- Vật liệu -----
   const mats = {}, mat = (h, o = {}) => mats[h + JSON.stringify(o)] ??= new T3.MeshStandardMaterial({color: hex(h), roughness: .75, metalness: 0, ...o});
@@ -78,17 +78,50 @@ function View3D(stage, on) {
 
   // ----- Nhà -----
   const nearWall = (r, w, b) => { const rect = [], g = b.G;                    // phần tường đã có thiết bị hoặc dây
-    for (const q of D) { const s = G.B ? G.walls[q.w] : {b, w: q.w, a: 0}; if (s.b === b && s.w === w) rect.push([s.a + q.u - q.w3[0] / 2, s.a + q.u + q.w3[0] / 2, q.z, q.z + q.w3[1]]); }
+    for (const h of holesOf(G)) if (h.b === b.i && h.w === w) rect.push([h.u0, h.u1, h.z0, h.z1]); if (G.V?.k === 'vuong') { const s = G.B ? G.walls[G.V.w] : {b, w: G.V.w, a: 0}; if (s.b === b && s.w === w) rect.push([s.a + G.V.u - .12, s.a + G.V.u + .12, 0, G.V.z1]); }
+    for (const q of D) if (!onV(G, q.w)) { const s = G.B ? G.walls[q.w] : {b, w: q.w, a: 0}; if (s.b === b && s.w === w) rect.push([s.a + q.u - q.w3[0] / 2, s.a + q.u + q.w3[0] / 2, q.z, q.z + q.w3[1]]); }
     const on = p => { const d = w === 0 ? -p[1] : w === 1 ? p[0] - g.L : w === 2 ? p[1] - g.W : -p[0]; return d > -.02 && d < .3 ? (w === 0 ? p[0] : w === 1 ? p[1] : w === 2 ? g.L - p[0] : g.W - p[1]) : null; };
     for (const t of T) if (t.id !== 'pe') for (const {p: p0} of t.runs) for (let i = 1, p = p0.map(x => blkIn(b, x)); i < p.length; i++) { const a = on(p[i - 1]), b = on(p[i]); if (a != null && b != null) rect.push([Math.min(a, b), Math.max(a, b), Math.min(p[i][2], p[i - 1][2]), Math.max(p[i][2], p[i - 1][2])]); }
     return rect.some(q => q[0] < r[1] + .12 && q[1] > r[0] - .12 && q[2] < r[3] + .12 && q[3] > r[2] - .12); };
-  function house() { for (const b of blocksOf(R, G)) block(b); openings(); onRoof(); }
+  function house() { for (const b of blocksOf(R, G)) block(b); walls(); openings(); onRoof(); }
+  // Bốn mặt tường của mỗi khối. Có vách thiết bị thì khoét ô để nhìn vào.
+  let wallE = [];
+  function walls() {
+    for (const e of wallE) { e.parent?.remove(e); e.geometry.dispose(); } wallE = []; const HL = holesOf(G), box0 = group('nha');
+    for (const b of blocksOf(R, G)) { const M = spin(b), {L, W, H, rise, flat} = b.G, two = b.R.faces === 2, back = two || flat ? H : H + rise, n0 = box0.children.length, side = flat ? [[0, 0], [W, 0], [W, H], [0, H]] : two ? [[0, 0], [W, 0], [W, H], [W / 2, H + rise], [0, H]] : [[0, 0], [W, 0], [W, H + rise], [0, H]];
+      [[[0, 0], [L, 0], [L, H], [0, H]], side, [[0, 0], [L, 0], [L, back], [0, back]], side.map(([y, z]) => [W - y, z]).reverse()].forEach((P, w) => { const to = (u, z) => w === 0 ? [u, 0, z] : w === 1 ? [L, u, z] : w === 2 ? [L - u, W, z] : [0, W - u, z], hs = HL.filter(h => h.b === b.i && h.w === w); let g;
+        if (hs.length) { const s = new T3.Shape(P.map(p => new T3.Vector2(...p))); s.holes = hs.map(h => new T3.Path([[h.u0, h.z0], [h.u1, h.z0], [h.u1, h.z1], [h.u0, h.z1]].map(p => new T3.Vector2(...p)))); g = new T3.ShapeGeometry(s); const a = g.attributes.position; for (let i = 0; i < a.count; i++) a.setXYZ(i, ...to(a.getX(i), a.getY(i))); g.computeVertexNormals(); } else g = quad(P.map(p => to(...p)));
+        const e = add('nha', M ? g.applyMatrix4(M) : g, mat(LOOK.wall, {side: T3.DoubleSide}), {edge: 1}); if (M) e.userData.zone = b.z.id; });
+      wallE.push(...box0.children.slice(n0)); }
+  }
+  // Vách trong nhà hoặc hốc âm, chỗ treo cả cụm thiết bị.
+  function vachMesh() {
+    const p = parts.vach; if (p) { picks = picks.filter(e => !e.userData.vach); root.remove(p); free(p); delete parts.vach; } const q = G.V; if (!q) return; const n0 = picks.length, m = mat('#d8d3c8', {side: T3.DoubleSide, roughness: .85}), slab = (u0, u1, o0, o1, z0, z1) => { const g = new T3.BoxGeometry(u1 - u0, Math.abs(o1 - o0), z1 - z0); g.applyMatrix4(new T3.Matrix4().makeBasis(V3(...q.d, 0), V3(...q.N, 0), V3(0, 0, 1)).setPosition(...G.wall(q.pw, (u0 + u1) / 2, (z0 + z1) / 2, (o0 + o1) / 2))); const e = add('vach', g, m, {edge: 1}); e.userData.vach = 1; picks.push(e); };
+    if (q.k === 'vuong') { slab(0, q.len, -VT, 0, 0, q.z1); return; } slab(-.05, q.len + .05, -.06, 0, 0, q.z1 + .05); slab(-.05, 0, 0, q.dp - .005, 0, q.z1 + .05); slab(q.len, q.len + .05, 0, q.dp - .005, 0, q.z1 + .05); slab(0, q.len, 0, q.dp - .005, q.z1, q.z1 + .05); slab(0, q.len, 0, q.dp - .005, 0, .02);
+  }
+  // Hai mặt cắt: phần nhà nằm giữa hai mặt cắt được bỏ đi. Thiết bị, dây và vách không bị cắt.
+  const catP = Array.from({length: 4}, () => new T3.Plane(V3(0, 0, 1), 0)), cutOn = () => !xray && (kind === 'cat' || G?.V?.k === 'vuong' && (kind === 'inv' || kind === 'main')), gone = p => cutOn() && catGone(cutC, G, [p.x, p.y, p.z]);
+  function setCut() {
+    cutC = catOf(kind === 'cat' ? V : {}, G, D); const L = catPlanes(cutC, G); catP.forEach((p, i) => { const n = L[i] ?? [0, 0, 1, -1e6]; p.normal.set(n[0], n[1], n[2]); p.constant = n[3]; });
+    if (parts.cat) { picks = picks.filter(e => e.userData.cat == null); root.remove(parts.cat); free(parts.cat); delete parts.cat; } if (!cutOn()) return; const {bars, far} = catMarks(R, G, cutC);
+    if (kind === 'cat') many('cat', unit, mat('#565c62'), bars.map(b => bar(b.a, b.b, .11, b.k === 'san' ? .13 : .11))); if (kind !== 'cat' || still) return;
+    // Tay nắm: tâm để dời cả mặt cắt, hai đầu để xoay từng mặt.
+    const k = Math.max(.13, Math.hypot(G.L, G.W) * .013), hot = glowMat('#ff9d00', .95), put = (g, id) => { const e = add('cat', g, hot, {cast: false}); e.receiveShadow = false; e.renderOrder = 11; e.userData.cat = id; picks.push(e); }, ball = (x, y, r) => new T3.SphereGeometry(r, 18, 12).translate(x, y, .12);
+    put(ball(cutC.x, cutC.y, k * 1.35), 'c'); catDirs(cutC).forEach((e, i) => { const l = far[i] + .5, x = cutC.x + e[0] * l, y = cutC.y + e[1] * l; put(new T3.BoxGeometry(1, 1, 1).applyMatrix4(bar([cutC.x, cutC.y, .05], [x, y, .05], k * .22, k * .22)), 'a' + i); put(ball(x, y, k), 'a' + i); });
+  }
+  // Khu đất: sân, vỉa hè, đường hai làn, cổng chính. Chỉ hiện ở góc Khu đất.
+  function land() {
+    const d = datOf(V), B = datBox(G, d), mid = (B.a + B.b) / 2, lo = B.a - 1.2, hi = B.b + 1.2, far = Math.max(14, (B.b - B.a) * .9), put = (s0, s1, k0, k1, z0, z1, c, o = {}) => { const p = B.at(s0, k0), q = B.at(s1, k1), e = add('dat', box(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1]), z1 - z0, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, z0), mat(c, o.m), {edge: o.edge, cast: o.cast ?? false}); e.userData.dat = 1; picks.push(e); }, y = d.y, w = y + d.h, r = w + d.d, bk = B.back - B.o - 1.2;
+    put(lo, hi, bk, y, -.2, -.1, '#cfcdbf'); put(lo - far, hi + far, y, w - .15, -.2, -.02, '#c4c0b6'); put(lo - far, hi + far, w - .15, w, -.2, 0, '#a7a8a4'); put(lo - far, hi + far, w, r, -.3, -.12, '#5d6468'); put(lo - far, hi + far, r, r + .15, -.2, 0, '#a7a8a4'); put(lo - far, hi + far, r + .15, r + .15 + d.h, -.2, -.02, '#c4c0b6');
+    for (let s = lo - far + .6; s < hi + far - 2; s += 5) put(s, s + 2.2, w + d.d / 2 - .06, w + d.d / 2 + .06, -.12, -.112, '#f2f2ec'); for (const k of [w + .3, r - .35]) put(lo - far, hi + far, k, k + .07, -.12, -.114, '#e2e2da');
+    put(mid - d.c / 2, mid + d.c / 2, y, w, -.05, -.012, '#b1ada3');
+    if (y >= 1) { const wl = '#e4dfd3', c0 = mid - d.c / 2, c1 = mid + d.c / 2, o = {edge: 1, cast: true}; for (const [a, b] of [[lo, c0 - .35], [c1 + .35, hi]]) if (b - a > .2) put(a, b, y - .12, y, -.1, 1.1, wl, o); put(lo, lo + .12, bk, y, -.1, 1.1, wl, o); put(hi - .12, hi, bk, y, -.1, 1.1, wl, o); for (const a of [c0 - .35, c1]) { put(a, a + .35, y - .3, y + .05, -.1, 2.5, wl, o); put(a - .06, a + .41, y - .36, y + .11, 2.5, 2.6, '#8d8577', o); }
+      const g = '#39434b'; for (const [a, b] of [[c0 + .03, mid - .02], [mid + .02, c1 - .03]]) { for (const z of [0, 1.95]) put(a, b, y - .16, y - .1, z, z + .08, g, {cast: true}); const n = Math.max(3, Math.round((b - a) / .16)); for (let i = 0; i <= n; i++) { const s = a + (b - a - .035) * i / n; put(s, s + .035, y - .15, y - .11, .05, 2, g, {cast: true}); } } }
+  }
   // Một khối nhà với mái của nó, vẽ trong tọa độ riêng rồi đặt vào chỗ.
   function block(b) {
     const {R: Q, G: g0} = b, M = spin(b), color2 = R.zs ? LOOK.roof[zCol(b.z)][1] : color, put = (geo, m, o) => { const e = add('nha', M ? geo.applyMatrix4(M) : geo, m, o); if (M) e.userData.zone = b.z.id; return e; };
-    const {L, W, H, fh, rise, flat} = g0, two = Q.faces === 2, wl = mat(LOOK.wall, {side: T3.DoubleSide}), back = two || flat ? H : H + rise, right = flat ? [[0, 0], [W, 0], [W, H], [0, H]] : two ? [[0, 0], [W, 0], [W, H], [W / 2, H + rise], [0, H]] : [[0, 0], [W, 0], [W, H + rise], [0, H]];
-    const w = (p) => put(quad(p), wl, {edge: 1});
-    w([[0, 0, 0], [L, 0, 0], [L, 0, H], [0, 0, H]]); w(right.map(([y, z]) => [L, y, z])); w([[L, W, 0], [0, W, 0], [0, W, back], [L, W, back]]); w(right.map(([y, z]) => [0, y, z]).reverse());
+    const {L, W, H, fh, rise, flat} = g0, two = Q.faces === 2;
     for (let f = 1; f < Q.floors; f++) put(box(L - .1, W - .1, .12, L / 2, W / 2, f * fh - .12), mat('#d9d0bf'), {edge: 1});
     if (!b.host) put(box(L + .5, W + .5, .12, L / 2, W / 2, -.12), mat('#c9c4b8'));
     if (flat) {
@@ -105,7 +138,8 @@ function View3D(stage, on) {
   // Vật cản đứng thẳng trên mái, chân ăn xuống mặt mái dốc.
   function onRoof() {
     for (const [io, o] of (R.obs ?? []).entries()) { const f = o.f || 0, n0 = parts.nha?.children.length ?? 0; if (!faceOK(R, f)) continue; const P = [[o.u, o.v], [o.u + o.w, o.v], [o.u + o.w, o.v + o.d], [o.u, o.v + o.d]].map(([u, v]) => deckAt(G, f, u, v)), X = P.map(p => p[0]), Y = P.map(p => p[1]), Z = P.map(p => p[2]), x = (Math.min(...X) + Math.max(...X)) / 2, y = (Math.min(...Y) + Math.max(...Y)) / 2, w = Math.max(...X) - Math.min(...X), d = Math.max(...Y) - Math.min(...Y), lo = Math.min(...Z), hi = Math.max(...Z);
-      if (/bồn/i.test(o.n)) { const r = Math.min(w, d) / 2 * .92, b = Math.max(.3, hi - lo + .25), st = mat('#8f9aa3', {metalness: .4}); for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add('nha', box(.06, .06, b, x + a * r * .7, y + c * r * .7, lo), st); add('nha', box(r * 1.7, r * 1.7, .05, x, y, lo + b), st); const g = new T3.CylinderGeometry(r, r, o.h * .86, 28); g.rotateX(Math.PI / 2); g.translate(x, y, lo + b + .05 + o.h * .43); add('nha', g, mat('#c5ced6', {metalness: .55, roughness: .35}), {edge: 1}); const t = new T3.CylinderGeometry(r * .3, r * .96, o.h * .14, 28); t.rotateX(Math.PI / 2); t.translate(x, y, lo + b + .05 + o.h * .93); add('nha', t, mat('#b3bec7', {metalness: .55, roughness: .35})); }
+      const sh = obsShape(o, P); if (sh) { const cm = {bon: mat('#cfd7de', {metalness: .6, roughness: .28}), nap: mat('#aab5be', {metalness: .5}), ong: mat('#2b3550', {roughness: .25}), chan: mat('#8f9aa3', {metalness: .4})}; for (const b of sh) { const A = V3(...b.a), B = V3(...b.b), v = B.clone().sub(A), g = new T3.CylinderGeometry(b.r, b.r, v.length(), b.k === 'bon' ? 28 : 8); g.applyMatrix4(new T3.Matrix4().makeRotationFromQuaternion(new T3.Quaternion().setFromUnitVectors(V3(0, 1, 0), v.clone().normalize()))); g.translate(...A.add(B).multiplyScalar(.5).toArray()); add('nha', g, cm[b.k], b.k === 'bon' ? {edge: 1} : {}); } }
+      else if (/bồn/i.test(o.n)) { const r = Math.min(w, d) / 2 * .92, b = Math.max(.3, hi - lo + .25), st = mat('#8f9aa3', {metalness: .4}); for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) add('nha', box(.06, .06, b, x + a * r * .7, y + c * r * .7, lo), st); add('nha', box(r * 1.7, r * 1.7, .05, x, y, lo + b), st); const g = new T3.CylinderGeometry(r, r, o.h * .86, 28); g.rotateX(Math.PI / 2); g.translate(x, y, lo + b + .05 + o.h * .43); add('nha', g, mat('#c5ced6', {metalness: .55, roughness: .35}), {edge: 1}); const t = new T3.CylinderGeometry(r * .3, r * .96, o.h * .14, 28); t.rotateX(Math.PI / 2); t.translate(x, y, lo + b + .05 + o.h * .93); add('nha', t, mat('#b3bec7', {metalness: .55, roughness: .35})); }
       else { const sky = /giếng/i.test(o.n), tum = /tum/i.test(o.n); add('nha', box(w, d, o.h + hi - lo, x, y, lo), mat(sky ? '#f4f1ea' : tum ? LOOK.wall : '#cfd3d2'), {edge: 1}); if (sky) add('nha', box(w * .9, d * .9, .05, x, y, hi + o.h), mat('#a9c9d4', {roughness: .15, metalness: .2})); if (tum) add('nha', box(w + .3, d + .3, .12, x, y, hi + o.h), mat(tint(LOOK.wall, .9)), {edge: 1}); }
       for (const e of parts.nha.children.slice(n0)) if (e.isMesh) { e.userData.ob = io; picks.push(e); } }
   }
@@ -115,13 +149,16 @@ function View3D(stage, on) {
     const s = R.map3; if (!s) return; if (s.quad) { if (photo3?.im !== s.img) { photo3?.m.map.dispose(); const t = new T3.Texture(s.img); t.encoding = T3.sRGBEncoding; t.anisotropy = 8; t.needsUpdate = true; photo3 = {im: s.img, m: new T3.MeshBasicMaterial({map: t, side: T3.DoubleSide})}; } const e = add('nen', quad(s.quad.map(p => [...p, -.125]), [[0, 0], [1, 0], [1, 1], [0, 1]]), photo3.m, {cast: false}); e.renderOrder = -1; const sh = add('nen', quad(s.quad.map(p => [...p, -.115])), shade, {cast: false}); sh.renderOrder = -.5; }
     for (const b of s.nb) { const g = new T3.BoxGeometry(b.w, b.d, b.h); g.rotateZ(b.a); g.translate(b.x, b.y, b.h / 2 - .1); add('nen', g, mat('#d8d9d6'), {edge: 1}); }
   }
+  // Cửa chính ở giữa mặt nhà. Chỗ đó vướng thiết bị hoặc ô khoét thì dời sang bên, tới chỗ trống gần nhất.
+  const doorAt = (B, w, b) => { const L = B.G.len[w], m = L / 2; for (let k = 0; k < L / 2; k += .2) for (const u of [m + k, m - k]) if (u - b / 2 > .15 && u + b / 2 < L - .15 && !nearWall([u - b / 2, u + b / 2, .02, 2.72], w, B)) return u; return m; };
   function openings() {
     const old = parts.nha.userData.op; if (old) { parts.nha.remove(old); old.traverse(e => e.geometry?.dispose()); } const o = new T3.Group(); parts.nha.userData.op = o; parts.nha.add(o);
+    const rw = V.dat ? roadWall(G, datOf(V)) : -1, gate = (B, w) => rw < 0 ? w === 0 : G.B ? G.walls[rw].b === B && G.walls[rw].w === w : rw === w;      // mặt nhà nhìn ra đường có cổng chính
     const glass = mat('#c4d6d6', {roughness: .25}), fr = mat('#fbf8f1'), all = blocksOf(R, G), hid = (B, w, u, z, h) => all.length > 1 && [-.5, 0, .5].some(k => { const p = B.put(B.G.wall(w, u + k, z, .06)), n = p[2] + h; return all.some(c => { if (c === B) return false; const q = zBox(c.z); return p[0] > q.x && p[0] < q.x + q.w && p[1] > q.y && p[1] < q.y + q.d && n > c.z0 && p[2] < c.z0 + c.G.top; }); });
     for (const B of all) { const {R: Q, G: g} = B, put = (w, u, z, b, h, m = glass) => { if (u - b / 2 < .15 || u + b / 2 > g.len[w] - .15 || nearWall([u - b / 2, u + b / 2, z, z + h], w, B) || hid(B, w, u, z, h)) return; const [x, y, z1] = B.put(g.wall(w, u, z)), g1 = box(b + .12, .05, h + .12, 0, -.01, -.06), g2 = box(b, .03, h, 0, -.035), hold = new T3.Group(); add(0, g1, fr, {to: hold, edge: 1}); add(0, g2, m, {to: hold}); if (m === glass && b < 2) add(0, box(.05, .02, h, 0, -.05), fr, {to: hold}); if (R.zs) hold.traverse(e => { e.userData.zone = B.z.id; }); hold.position.set(x, y, z1); hold.rotation.z = (R.zs ? B.rot(w) : w) * Math.PI / 2; o.add(hold); };
     for (let w = 0; w < 4; w++) { const n = Math.max(1, Math.min(12, Math.floor(g.len[w] / 3.2)));
-      for (let f = 0; f < Q.floors; f++) for (let i = 0; i < n; i++) { const c = g.len[w] * (i + .5) / n, z = f * g.fh;
-        if (R.type === 'prod') { if (w === 0 && i === n >> 1) put(w, c, 0, 3, Math.min(3.8, g.fh - .3), mat('#a9a194')); else put(w, c, g.fh * .68, 2.2, 1.1); }
+      for (let f = 0; f < Q.floors; f++) for (let i = 0; i < n; i++) { const c = g.len[w] * (i + .5) / n, z = f * g.fh; if (rw >= 0 && R.type !== 'prod' && f === 0 && !B.host && gate(B, w)) { const dw = Math.min(R.type === 'biz' ? 3.2 : 2.6, g.len[w] - .6), mid = doorAt(B, w, dw); if (!i) { put(w, mid, .02, dw, Math.min(2.7, g.fh - .4), R.type === 'biz' ? glass : mat('#7a5a3f')); } else if (Math.abs(c - mid) > dw / 2 + .9) put(w, c, 1, 1.3, 1.3); if (!i && Math.abs(c - mid) > dw / 2 + .9) put(w, c, 1, 1.3, 1.3); continue; }
+        if (R.type === 'prod') { if (gate(B, w) && i === n >> 1) put(w, c, 0, 3, Math.min(3.8, g.fh - .3), mat('#a9a194')); else put(w, c, g.fh * .68, 2.2, 1.1); }
         else if (w === 0 && f === 0 && !B.host) R.type === 'biz' ? put(w, c, .1, 2.5, 2.5) : i || B.i ? put(w, c, 1, 1.3, 1.3) : put(w, c, .02, 1.2, 2.25, mat('#8a6a4b'));
         else put(w, c, z + 1, 1.3, 1.3); } } }
   }
@@ -130,8 +167,9 @@ function View3D(stage, on) {
   const halo = tex(128, 128, (g, w) => { const q = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); q.addColorStop(0, 'rgba(255,206,110,.85)'); q.addColorStop(.35, 'rgba(255,214,130,.35)'); q.addColorStop(1, 'rgba(255,220,150,0)'); g.fillStyle = q; g.fillRect(0, 0, w, w); });
   const soft = {wood: '#a88b63', cloth: '#7f93a8', white: '#8fa3b3', green: '#7fa084'}, seen = {}, softMat = k => seen[k] ??= new T3.MeshBasicMaterial({color: hex(soft[k]), transparent: true, opacity: .13, depthWrite: false}), softEdge = new T3.LineBasicMaterial({color: hex('#6b6457'), transparent: true, opacity: .3, depthWrite: false}), bulb = new T3.MeshBasicMaterial({color: hex('#ffd27a'), transparent: true, opacity: .95}), glow = new T3.SpriteMaterial({map: halo, transparent: true, opacity: .6, depthWrite: false}), pool = new T3.MeshBasicMaterial({map: halo, transparent: true, opacity: .38, depthWrite: false});
   function interior() {
-    const by = {}, lamps = [], lamp4 = [];
-    for (const B of blocksOf(R, G)) { const {L, W, fh} = B.G, turn = B.z.r % 2, bulbs = {push: ([x, y, a, z]) => { const p = B.put([x, y, a]); lamps.push([...p, z + B.z0]); }}, small = Math.min(1, L / 5.5, W / 6.5), c = Math.max(.55, small), put = (k, x, y, z, w, d, h) => { if (x - w / 2 > .06 && x + w / 2 < L - .06 && y - d / 2 > .06 && y + d / 2 < W - .06) (by[k] ??= []).push([...B.put([x, y, z + h / 2]), turn ? d : w, turn ? w : d, h]); };
+    const by = {}, lamps = [], lamp4 = [], q = G.V, zone = [], span = (P, z) => { zone.push([Math.min(...P.map(p => p[0])), Math.max(...P.map(p => p[0])), Math.min(...P.map(p => p[1])), Math.max(...P.map(p => p[1])), z]); }; if (q) span([G.wall(q.pw, 0, 0, -.25), G.wall(q.pw, q.len, 0, q.k === 'hoc' ? .2 : 1.3)], q.z1); if (V.truc?.k === 'gen') { const p = trucAt(V, G, D[0]).p; span([[p[0] - .3, p[1] - .3], [p[0] + .3, p[1] + .3]], 1e3); }      // chừa chỗ quanh vách và hộp gen
+    const clash = (p, w, d) => zone.some(z => p[0] + w / 2 > z[0] && p[0] - w / 2 < z[1] && p[1] + d / 2 > z[2] && p[1] - d / 2 < z[3] && p[2] < z[4]);
+    for (const B of blocksOf(R, G)) { const {L, W, fh} = B.G, turn = B.z.r % 2, bulbs = {push: ([x, y, a, z]) => { const p = B.put([x, y, a]); lamps.push([...p, z + B.z0]); }}, small = Math.min(1, L / 5.5, W / 6.5), c = Math.max(.55, small), put = (k, x, y, z, w, d, h) => { if (x - w / 2 > .06 && x + w / 2 < L - .06 && y - d / 2 > .06 && y + d / 2 < W - .06) { const p = B.put([x, y, z + h / 2]), a = turn ? d : w, b = turn ? w : d; if (!clash(p, a, b)) (by[k] ??= []).push([...p, a, b, h]); } };
     const ac = (x, y, z, deep) => { put('white', x, y, z, deep ? .24 : .9 * c, deep ? .9 * c : .24, .3); };
     for (let f = 0; f < B.R.floors; f++) { const z = f * fh + .01, top = (f + 1) * fh - .16;
       const nx = Math.max(1, Math.min(5, Math.round(L / (R.type === 'prod' ? 7 : 4)))), ny = Math.max(1, Math.min(R.type === 'home' ? 2 : 4, Math.round(W / (R.type === 'prod' ? 7 : 4)))); for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) bulbs.push([L * (i + .5) / nx, W * (j + .5) / ny, top - (R.type === 'prod' ? 1 : .22), z]);
@@ -167,9 +205,9 @@ function View3D(stage, on) {
 
   // Khung thép: mỗi loại thanh một màu xám riêng để không lẫn với màu dây điện.
   function steel() {
-    const by = {}, W3 = {keo: [.05, .1], cot: [.08, .08], xago: [.05, .05], giang: [.045, .045], chong: [.04, .04]}, C = {keo: '#5a646d', cot: '#5a646d', xago: '#99a5ae', giang: '#77848f', chong: '#77848f'}, F = frameOf(R, G);
-    for (const b of F.bars) (by[b.k] ??= []).push(bar(b.a, b.b, ...W3[b.k])); const plates = F.bars.filter(b => b.k === 'cot').map(b => new T3.Matrix4().makeScale(.2, .2, .012).setPosition(b.a[0], b.a[1], b.a[2] + .006));
-    return [...Object.entries(by).map(([k, l]) => many('rail', unit, mat(C[k], {metalness: .3, roughness: .5}), l)), ...(plates.length ? [many('rail', unit, mat('#4a535b', {metalness: .3}), plates)] : [])];
+    const by = {}, of = {}, alu = b => FRAMES[b.z ? R.zs.find(z => z.id === b.z)?.fr : R.fr]?.al, C = {be: '#b9bcbd', keo: '#5a646d', cot: '#5a646d', xago: '#99a5ae', giang: '#77848f', chong: '#77848f'}, F = frameOf(R, G);
+    for (const b of F.bars) { const al = alu(b), k = al && b.k !== 'be' ? 'al' : b.k; (by[k] ??= []).push(bar(b.a, b.b, ...(al ? FRA : FRW)[b.k])); (of[k] ??= []).push(b.z ?? '1'); } const plates = F.bars.filter(b => b.k === 'cot' && !alu(b)).map(b => new T3.Matrix4().makeScale(.2, .2, .012).setPosition(b.a[0], b.a[1], b.a[2] + .006));
+    return [...Object.entries(by).map(([k, l]) => { const e = many('rail', unit, mat(C[k] ?? '#c3cbd1', {metalness: k === 'be' ? 0 : .3, roughness: .5}), l); if (e) { e.userData.frames = of[k]; picks.push(e); } return e; }), ...(plates.length ? [many('rail', unit, mat('#4a535b', {metalness: .3}), plates)] : [])];
   }
 
   // ----- Dây và máng -----
@@ -182,8 +220,9 @@ function View3D(stage, on) {
         const e = add(t.tag, tube(by[c], r, by[c].length > 40), mat(h, {roughness: .5, emissive: hex(h), emissiveIntensity: xray ? .45 : .12})); e.userData.route = t.id; e.renderOrder = 3; wires.push(e); picks.push(e);
         // Chế độ trong suốt: tấm pin vẫn rõ, dây chạy bên dưới hiện mờ qua đúng phần tấm pin che.
         if (xray && (t.tag === 'dc' || t.tag === 'pe')) { const s = new T3.Mesh(e.geometry, thru[h] ??= new T3.MeshBasicMaterial({color: hex(h), transparent: true, opacity: .7, depthTest: false, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilFunc: T3.EqualStencilFunc})); s.renderOrder = 4; s.userData.copy = true; group(t.tag).add(s); wires.push(s); } }
-      if (t.tray) for (const {p: P} of t.runs) for (let i = 1; i < P.length; i++) { const a = V3(...P[i - 1]), b = V3(...P[i]), m = a.clone().add(b).multiplyScalar(.5), w = nearW(G, m.x, m.y), n = V3(...G.N[w], 0), s = b.clone().sub(a).normalize().cross(n); if (a.distanceTo(b) < .06) continue; const at = (p, o, q) => p.clone().addScaledVector(n, o).addScaledVector(s, q).toArray();
+      if (t.tray) for (const {p: P} of t.runs) for (let i = 1; i < P.length; i++) { const a = V3(...P[i - 1]), b = V3(...P[i]), m = a.clone().add(b).multiplyScalar(.5), w = nearV(G, m.toArray()), n = V3(...G.N[w], 0), s = b.clone().sub(a).normalize().cross(n); if (a.distanceTo(b) < .06) continue; const at = (p, o, q) => p.clone().addScaledVector(n, o).addScaledVector(s, q).toArray();
         tray.push(bar(at(a, -.043, 0), at(b, -.043, 0), .07, .006, n), bar(at(a, -.02, .035), at(b, -.02, .035), .004, .05, n), bar(at(a, -.02, -.035), at(b, -.02, -.035), .004, .05, n)); trayOf.push(t.id, t.id, t.id); } }
+    const tr = T.find(t => t.truc)?.truc; if (tr) { const [w, d] = tr.ong ? [.2, .1] : [.34, .28], h = tr.z1 - tr.z0, g = box(w, d, h, 0, 0, 0); if (tr.ong) { const p = G.at(tr.S, tr.z0, .07); g.rotateZ(wallSide(G, nearW(G, p[0], p[1])) * Math.PI / 2); g.translate(...p); } else g.translate(tr.p[0], tr.p[1], tr.z0); const e = add('truc', g, mat('#9aa7b1', {transparent: true, opacity: .38, depthWrite: false}), {edge: 1, cast: false}); e.userData.truc = 1; e.renderOrder = 5; wires.push(e, parts.truc.children[parts.truc.children.length - 1]); picks.push(e); }
     const sv = T.find(t => t.pole); if (sv) { const [x, y] = sv.pole, put = (g, m, id = 'tru') => { const e = add('luoi', g, m); e.userData.route = id; wires.push(e); picks.push(e); }, st = mat('#b9bdb9'), dk = mat('#3c4650'), cyl = (a, b, h, z, dx = 0) => { const g = new T3.CylinderGeometry(a, b, h, 14); g.rotateX(Math.PI / 2); g.translate(x + dx, y, z); return g; };
       put(cyl(.09, .13, 6.2, 3.1), st); put(box(1.5, .09, .09, x, y, 5.75), dk); for (const k of [-.6, 0, .6]) put(cyl(.045, .045, .16, 5.92, k), mat('#f2f4f5')); const [a, b, c] = G.at(...sv.hook, .06); put(box(.12, .12, .1, a, b, c - .05), dk, 'svc'); }
     const e = many('mang', unit, mat('#a6b1b9', {metalness: .35, roughness: .5}), tray); if (e) { e.userData.trays = trayOf; wires.push(e); picks.push(e); }
@@ -196,14 +235,17 @@ function View3D(stage, on) {
     G = geom(R); D = devices(R, V, G); T = routes(R, G, D, V.way);
     const r = Math.hypot(G.L, G.W, G.top), c = [G.L / 2, G.W / 2, G.top / 2]; const gr = new T3.CircleGeometry(r * 1.9, 72); gr.translate(c[0], c[1], -.13); const e = new T3.Mesh(gr, ground); e.receiveShadow = true; root.add(e); siteAround();
     sun.position.set(c[0] + r * .5, c[1] - r * .9, r * 1.6); sun.target.position.set(...c); const s = sun.shadow.camera; s.left = s.bottom = -r * .8; s.right = s.top = r * .8; s.near = .1; s.far = r * 4; s.updateProjectionMatrix();
-    house(); interior(); panels(); for (const q of D) { const o = component(q); o.userData.id = q.id; seat(o, q); group(q.tag).add(o); } cables(); look();
+    house(); vachMesh(); interior(); land(); panels(); for (const q of D) { const o = component(q); o.userData.id = q.id; seat(o, q); group(q.tag).add(o); } cables(); look();
   }
+  let still = false; const vKey = () => JSON.stringify([G.V, V.vach, V.truc, V.dat]); let vk0 = '';
   const objOf = id => { for (const t in parts) for (const o of parts[t].children) if (o.userData.id === id) return o; };
-  function relayout(end) { D = devices(R, V, G); T = routes(R, G, D, V.way); for (const q of D) { const o = objOf(q.id); if (o) seat(o, q); } cables(); if (end) openings(); look(); }
+  function relayout(end) { D = devices(R, V, G); T = routes(R, G, D, V.way); if (vKey() !== vk0) { vk0 = vKey(); walls(); vachMesh(); if (end) { root.remove(parts.nt); free(parts.nt); delete parts.nt; interior(); } } for (const q of D) { const o = objOf(q.id); if (o) seat(o, q); } cables(); if (end) openings(); look(); }
+  const cutM = {}, edgeCut = Object.assign(edgeMat.clone(), {clippingPlanes: catP, clipIntersection: true});
   function look(quiet) {
-    for (const [t] of TAGS) if (parts[t]) parts[t].visible = !hide.has(t) && (t !== 'nt' || xray || hide.has('nha'));
+    vk0 = vKey(); setCut(); const cut = cutOn(), vs = parts.vach; if (vs) vs.traverse(e => { if (!e.isMesh) return; e.userData.solid ??= e.material; e.material = xray ? (e.userData.ghost ??= Object.assign(e.userData.solid.clone(), {transparent: true, opacity: .3, depthWrite: false})) : e.userData.solid; });
+    for (const [t] of TAGS) if (parts[t]) parts[t].visible = !hide.has(t) && (t !== 'nt' || xray || cut || hide.has('nha')) && (t !== 'dat' || kind === 'dat') && (t !== 'nen' || kind !== 'dat'); if (parts.cat) parts.cat.visible = !hide.has('nha');
     // Trong suốt chỉ áp cho nhà. Tấm pin, rail, dây, inverter, tủ và BESS vẫn rõ.
-    parts.nha.traverse(e => { if (!e.isMesh) { if (e.isLineSegments) e.material = xray ? edgeSoft : edgeMat; return; } e.userData.solid ??= e.material; e.material = xray ? (e.userData.ghost ??= Object.assign(e.userData.solid.clone(), {transparent: true, opacity: .07, depthWrite: false})) : e.userData.solid; e.castShadow = !xray; e.renderOrder = xray ? 1 : 0; });
+    parts.nha.traverse(e => { if (!e.isMesh) { if (e.isLineSegments) e.material = xray ? edgeSoft : cut ? edgeCut : edgeMat; return; } e.userData.solid ??= e.material; e.material = xray ? (e.userData.ghost ??= Object.assign(e.userData.solid.clone(), {transparent: true, opacity: .07, depthWrite: false})) : cut ? (cutM[e.userData.solid.uuid] ??= Object.assign(e.userData.solid.clone(), {clippingPlanes: catP, clipIntersection: true, clipShadows: true, side: T3.DoubleSide})) : e.userData.solid; e.castShadow = !xray; e.renderOrder = xray ? 1 : 0; });
     parts.pv?.traverse(e => { if (!e.isMesh) return; e.userData.solid ??= e.material; e.material = xray ? (e.userData.ghost ??= Object.assign(e.userData.solid.clone(), {transparent: true, opacity: .9, stencilWrite: true, stencilRef: 1, stencilZPass: T3.ReplaceStencilOp})) : e.userData.solid; e.castShadow = !xray; e.renderOrder = xray ? 2.5 : 0; });
     outline(); draw(); if (!quiet) on.change?.();
   }
@@ -219,6 +261,9 @@ function View3D(stage, on) {
     else if (sel.route) { const L = T.find(t => t.id === sel.route); if (L && !hide.has(L.tag)) { const by = {}; for (const r of L.runs) if (r.c !== 'link' && (!sel.rz || !r.z || r.z === sel.rz)) (by[r.c] ??= []).push(...wire(r.p)); line(Object.values(by).flat(), C, 10, .6); for (const c in by) line(by[c], bad ? C : LOOK[c], 2.6, 1); } }
     else if (sel.rail != null) { if (!hide.has('rail')) { const S = railsOf(R).filter((q, i) => i === sel.rail || i === (sel.rail ^ 1)).map(q => [G.roof(q.f, ...q.a, lf(q.f)), G.roof(q.f, ...q.b, lf(q.f))]); line(S, C, 11, .45); line(S, C, 4, 1); } }
     else if (sel.ob != null) { const o = R.obs?.[sel.ob], f = o?.f || 0; if (o && !hide.has('nha')) { const at = (u, v, k) => { const p = deckAt(G, f, u, v); return [p[0], p[1], p[2] + k]; }, q = [[o.u, o.v], [o.u + o.w, o.v], [o.u + o.w, o.v + o.d], [o.u, o.v + o.d]], c = [...q.map(a => at(...a, .03)), ...q.map(a => at(...a, o.h))], g = new T3.BufferGeometry(); g.setAttribute('position', new T3.Float32BufferAttribute([4, 5, 6, 4, 6, 7, ...[0, 1, 2, 3].flatMap(i => { const j = (i + 1) % 4; return [i, j, j + 4, i, j + 4, i + 4]; })].flatMap(i => c[i]), 3)); fill(g, [new T3.Matrix4()]); line(cube(c), C, 3.5, 1); } }
+    else if (sel.vach && G.V && !hide.has('vach')) { const q = G.V, c = (z, o) => [G.wall(q.pw, 0, z, o[0]), G.wall(q.pw, q.len, z, o[0]), G.wall(q.pw, q.len, z, o[1]), G.wall(q.pw, 0, z, o[1])], o = q.k === 'hoc' ? [0, q.dp] : [-VT, 0]; line(cube([...c(.02, o), ...c(q.z1, o)]), C, 3.5, 1); }
+    else if (sel.truc && !hide.has('truc')) { const e = wires.find(e => e.userData.truc && e.isMesh); if (e) { const a = e.geometry.attributes.position, P = [0, 1].flatMap(top => { const z = [...Array(a.count).keys()].map(i => a.getZ(i)), h = top ? Math.max(...z) : Math.min(...z), L = [...Array(a.count).keys()].filter(i => Math.abs(z[i] - h) < 1e-3).map(i => [a.getX(i), a.getY(i)]), x = L.map(p => p[0]), y = L.map(p => p[1]); return [[Math.min(...x), Math.min(...y), h], [Math.max(...x), Math.min(...y), h], [Math.max(...x), Math.max(...y), h], [Math.min(...x), Math.max(...y), h]]; }); line(cube(P), C, 3.5, 1); } }
+    else if (sel.fr && !hide.has('rail')) { const L = frameOf(R, G).bars.filter(b => (b.z ?? '1') === sel.fr && b.k !== 'be'); if (L.length) line(L.map(b => [b.a, b.b]), C, 2.5, 1); }
     else if (sel.dev) { const q = D.find(x => x.id === sel.dev), o = q && objOf(q.id); if (o && !hide.has(q.tag)) { const [w, d, h] = [q.w3[0] + .06, q.w3[2] + .08, q.w3[1] + .06], y = -q.w3[2] / 2 - .02; o.updateMatrix(); fill(box(w, d, h, 0, y, -.03), [o.matrix]); line(cube([-.03, h - .03].flatMap(z => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => V3(a * w / 2, y + b * d / 2, z).applyMatrix4(o.matrix).toArray()))), C, 3.5, 1); } }
     else if (sel.pvs?.size && !hide.has('pv')) { const S = [], M = []; for (let f = 0; f < R.layout.length; f++) for (const j of group3(f)) { const q = R.layout[f][j], m = pvMatrix(f, q.u, q.v, lf(f), q.w, q.h); M.push(m); const c = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => V3(x, y, .06).applyMatrix4(m).toArray()); for (let i = 0; i < 4; i++) S.push([c[i], c[(i + 1) % 4]]); } if (M.length) fill(new T3.BoxGeometry(1, 1, .05).translate(.5, .5, .05), M); line(S, C, M.length > 60 ? 2 : 3.5, 1); }
     else if (sel.zone && G.B && current !== 'inv' && current !== 'main') { const b = G.B.find(x => x.z.id === sel.zone); if (b && !hide.has('nha')) { const z = ghostZ ?? b.z, q = zBox(z), top = b.G.top + .15, c = [0, top].flatMap(h => [[q.x, q.y], [q.x + q.w, q.y], [q.x + q.w, q.y + q.d], [q.x, q.y + q.d]].map(p => [...p, b.z0 + h])); if (ghostZ) fill(box(q.w, q.d, top, q.x + q.w / 2, q.y + q.d / 2, b.z0), [new T3.Matrix4()]); line(cube(c), C, 3.5, 1); } }
@@ -254,7 +299,7 @@ function View3D(stage, on) {
   const TAGH = 20, seer = new T3.Raycaster(), last = {};
   function spots(w, h, mode) {
     const p = V3(), px = at => { p.set(...at).project(cam); return p.z > 1 ? null : [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h]; }, inn = a => a && a[0] > 6 && a[1] > 6 && a[0] < w - 6 && a[1] < h - 6;
-    const solid = xray || hide.has('nha') ? [] : parts.nha.children.filter(e => e.isMesh), seenAt = at => { if (!solid.length) return true; const t = V3(...at), d = t.clone().sub(cam.position), l = d.length(); seer.set(cam.position, d.normalize()); seer.near = 0; seer.far = l - .12; return !seer.intersectObjects(solid, false).length; };
+    const solid = [...(xray || hide.has('nha') ? [] : parts.nha.children.filter(e => e.isMesh)), ...(xray || hide.has('vach') || !parts.vach ? [] : parts.vach.children.filter(e => e.isMesh))], seenAt = at => { if (!solid.length) return true; const t = V3(...at), d = t.clone().sub(cam.position), l = d.length(); seer.set(cam.position, d.normalize()); seer.near = 0; seer.far = l - .12; return !seer.intersectObjects(solid, false).some(h => h.object.userData.vach || !gone(h.point)); };
     const out = [], boxes = [], dots = [], few = w < 480, put = (id, cand, s, more, c, o) => { for (const at of cand) { const a = px(at); if (inn(a) && seenAt(at)) { out.push({id, x: a[0], y: a[1], s: mode === 2 && more ? `${s} ${more}` : s, c, ...o}); return; } } };
     for (const q of D) { if (hide.has(q.tag)) continue; const [bw, bh, bd] = q.w3, P = [-1, 1].flatMap(a => [0, 1].flatMap(b => [0, bd].map(o => px(G.wall(q.w, q.u + a * bw / 2, q.z + b * bh, o))))); if (P.some(a => !a)) continue; const X = P.map(a => a[0]), Y = P.map(a => a[1]), b = {id: q.id, x: Math.min(...X), y: Math.min(...Y), w: Math.max(...X) - Math.min(...X), h: Math.max(...Y) - Math.min(...Y)}; boxes.push(b); }
     const n = k => D.filter(o => o.kind === k).length, many = k => n(k) > (few ? 2 : 6), x2 = q => many(q.kind) ? ` × ${n(q.kind)}` : n(q.kind) > 1 ? ' ' + q.id.replace(/\D/g, '') : '';
@@ -296,26 +341,29 @@ function View3D(stage, on) {
     return {pos: c.clone().addScaledVector(d, k * pad).toArray(), target: c.toArray()};
   }
   const shell = () => [[0, 0, 0], [G.L, G.W, G.top + .1]], around3 = ids => D.filter(ids).flatMap(q => [[-1, 0], [1, 1]].flatMap(([a, b]) => [G.wall(q.w, q.u + a * (q.w3[0] / 2 + .2), q.z + b * q.w3[1] - .25 + b * .7, 0), G.wall(q.w, q.u, q.z, q.w3[2])]));
-  const facing = q => { const n = G.N[q.w], s = [-n[1], n[0]]; return [n[0] + s[0] * .38, n[1] + s[1] * .38, .28]; };
+  const facing = q => { const n = G.N[q.w], s = onV(G, q.w) && G.V.k === 'vuong' ? G.V.n : [-n[1], n[0]]; return [n[0] + s[0] * (onV(G, q.w) ? .2 : .38), n[1] + s[1] * (onV(G, q.w) ? .2 : .38), .28]; };
   function view(id) {
     if (id === 'plan') return fit([[0, 0, G.top], [G.L, G.W, G.top]], [0, -.0012, 1], 1.1);
     if (id === 'inv') { const db = D[0]; return fit([...around3(q => q.id === 'db' || q.kind === 'inv' || q.kind === 'bess'), G.wall(db.w, db.u, Math.min(db.z + db.w3[1] + 1, G.top))], facing(db)); }
     if (id === 'main') { const m = D.find(q => q.id === 'main'), t = D.find(q => q.id === 'meter'); return fit(around3(q => ['main', 'prio', 'meter'].includes(q.id)), t.w === m.w ? facing(m) : [G.N[m.w][0] * 1.25 + G.N[t.w][0], G.N[m.w][1] * 1.25 + G.N[t.w][1], .35]); }
-    const side = [[.55, -1], [1, -.75], [.7, 1], [-1, -.6]][wallSide(G, D[0].w)]; const pole = T.find(t => t.pole)?.pole; return fit([...shell(), ...(pole ? [[...pole, 0]] : [])], [...side, id === 'xray' ? .42 : .62], 1.12);
+    if (id === 'cat') { const c = cutC ?? catOf(V, G, D), a = rad(c.a); return fit(shell(), [Math.cos(a), Math.sin(a), .42], 1.04); }
+    if (id === 'dat') { const d = datOf(V), B = datBox(G, d); return fit([[0, 0, 0], [G.L, G.W, G.top], B.at(B.a - 3, d.y + d.h + d.d), B.at(B.b + 3, d.y + d.h + d.d)], [B.n[0] + B.t[0] * .62, B.n[1] + B.t[1] * .62, .62], 1.02); }
+    const side = G.V?.k === 'vuong' ? [G.V.N[0] + G.V.n[0] * .72, G.V.N[1] + G.V.n[1] * .72] : [[.55, -1], [1, -.75], [.7, 1], [-1, -.6]][wallSide(G, D[0].w)]; const pole = T.find(t => t.pole)?.pole; return fit([...shell(), ...(pole ? [[...pole, 0]] : [])], [...side, id === 'xray' ? .42 : .62], 1.12);
   }
   function fly(to, now) {
     cancelAnimationFrame(anim); const a = cam.position.clone(), b = ctl.target.clone(), P = V3(...to.pos), Q = V3(...to.target), set = k => { cam.position.lerpVectors(a, P, k); ctl.target.lerpVectors(b, Q, k); const R0 = a.distanceTo(b), R1 = P.distanceTo(Q), d = cam.position.clone().sub(ctl.target); if (d.lengthSq() > 1e-6) cam.position.copy(ctl.target).add(d.setLength(R0 + (R1 - R0) * k)); ctl.update(); draw(); };
     if (now || matchMedia('(prefers-reduced-motion:reduce)').matches) return set(1); const t0 = performance.now(), step = t => { const k = Math.min(1, (t - t0) / 550); set(k * k * (3 - 2 * k)); if (k < 1) anim = requestAnimationFrame(step); }; anim = requestAnimationFrame(step);
   }
-  function go(id, now) { current = id; xray = id === 'xray'; hide = new Set(on.hide?.(id) ?? []); cables(); look(); if (sel?.zone) outline(); fly(view(id), now); }
+  function go(id, now) { current = kind = id; xray = id === 'xray'; hide = new Set(on.hide?.(id) ?? []); cables(); look(); if (sel?.zone) outline(); fly(view(id), now); }
 
   // ----- Chọn và kéo -----
   const ray = new T3.Raycaster(), aim = e => { const b = canvas.getBoundingClientRect(); ray.setFromCamera({x: (e.clientX - b.left) / b.width * 2 - 1, y: 1 - (e.clientY - b.top) / b.height * 2}, cam); return ray; };
   // Dây mảnh khó bấm trúng, nên bấm lệch vài điểm ảnh vẫn nhận dây.
-  function hit(e) { const h = hit1(e); if (h?.dev || h?.route || h?.ob != null) return h; const k = e.pointerType === 'touch' ? 11 : 5; for (const [x, y] of [[k, 0], [-k, 0], [0, k], [0, -k]]) { const q = hit1({clientX: e.clientX + x, clientY: e.clientY + y}); if (q?.route) return q; } return h; }
+  function hit(e) { const h = hit1(e); if (h?.dev || h?.route || h?.ob != null || h?.cat != null) return h; const k = e.pointerType === 'touch' ? 11 : 5; for (const [x, y] of [[k, 0], [-k, 0], [0, k], [0, -k]]) { const q = hit1({clientX: e.clientX + x, clientY: e.clientY + y}); if (q?.route) return q; } return h; }
   function hit1(e) {
-    aim(e); const list = ray.intersectObjects(picks.filter(p => { for (let o = p; o; o = o.parent) if (!o.visible) return false; return true; })), solid = xray || hide.has('nha') ? null : ray.intersectObjects(parts.nha.children, true).find(h => h.object.isMesh), pickOf = h => { const d = h.object.userData; return d.ob != null ? {ob: d.ob} : d.dev ? {dev: d.dev} : d.route ? {route: d.route} : d.trays ? {route: d.trays[h.instanceId]} : d.rails ? {rail: h.instanceId} : {pv: pvIndex[h.instanceId]}; };
-    const h = (xray ? list.find(h => { const q = pickOf(h); return !q.pv && q.rail == null; }) : null) ?? list[0]; return h && (!solid || h.distance < solid.distance + .08) ? {...pickOf(h), at: h.point} : solid?.object.userData.zone ? {zone: solid.object.userData.zone, at: solid.point} : null;
+    aim(e); const list = ray.intersectObjects(picks.filter(p => { for (let o = p; o; o = o.parent) if (!o.visible) return false; return true; })), solid = xray || hide.has('nha') ? null : ray.intersectObjects(parts.nha.children, true).find(h => h.object.isMesh && !gone(h.point)), pickOf = h => { const d = h.object.userData; return d.cat != null ? {cat: d.cat} : d.vach ? {vach: 1} : d.truc ? {truc: 1} : d.dat ? {dat: 1} : d.ob != null ? {ob: d.ob} : d.dev ? {dev: d.dev} : d.route ? {route: d.route} : d.frames ? {fr: d.frames[h.instanceId]} : d.trays ? {route: d.trays[h.instanceId]} : d.rails ? {rail: h.instanceId} : {pv: pvIndex[h.instanceId]}; };
+    const kc = list.find(h => h.object.userData.cat != null); if (kc) return {cat: kc.object.userData.cat, at: kc.point};
+    const h = (xray ? list.find(h => { const q = pickOf(h); return !q.pv && q.rail == null && !q.fr && !q.vach && !q.truc; }) : null) ?? list[0]; return h && (!solid || h.distance < solid.distance + .08) ? {...pickOf(h), at: h.point} : solid?.object.userData.zone ? {zone: solid.object.userData.zone, at: solid.point} : null;
   }
   const wallHit = (w, any) => { const n = V3(...G.N[w], 0), o = V3(...G.wall(w, 0, 0)), dn = ray.ray.direction.dot(n); if (dn > -1e-3) return null; const t = o.sub(ray.ray.origin).dot(n) / dn; if (t < 0) return null; const p = ray.ray.at(t, V3()), a = V3(...G.wall(w, 0, 0)), u = p.clone().sub(a).dot(V3(...G.wall(w, 1, 0)).sub(a)); return any || u > -.2 && u < G.len[w] + .2 && p.z > -.3 && p.z < G.H + .6 ? {w, u, z: p.z, t} : null; };
   // Khung nghiêng từng dãy: kéo trên mặt phẳng ngang ở đúng cao độ điểm đang nắm (z), vì dãy đi tới đâu cũng cao như cũ.
@@ -325,11 +373,11 @@ function View3D(stage, on) {
   const place3 = (q, n) => { const c = clampDev({...q, ...n}, G), t = {...q, ...n, ...c}; if (hits(t, D)) return false; (V.pos ??= {})[q.id] = saveWall(G, t); return true; };
   const placePV = (f, du, dv) => { const L = dragPV(R, f, group3(f), du, dv, mates(R, f, sel.pvs)); if (L) on.put?.(L); return !!L; };
   // Kéo ở đâu cũng là xoay. Chỉ khi một thiết bị hoặc tấm pin đã được chọn, kéo đúng vào nó mới dời.
-  const same = h => h && sel && (sel.dev ? h.dev === sel.dev : sel.pvs ? h.pv && sel.pvs.has(R.layout[h.pv[0]][h.pv[1]].id) : sel.rail != null ? h.rail != null : sel.ob != null ? h.ob === sel.ob : sel.route ? WAYS[sel.route] && h.route === sel.route : sel.zone ? (h.zone ?? (h.pv && R.zs?.[Math.floor(h.pv[0] / ZF)]?.id)) === sel.zone : false);
+  const same = h => h && sel && (sel.fr ? false : sel.vach ? h.vach : sel.truc ? h.truc : sel.dat ? false : sel.dev ? h.dev === sel.dev : sel.pvs ? h.pv && sel.pvs.has(R.layout[h.pv[0]][h.pv[1]].id) : sel.rail != null ? h.rail != null : sel.ob != null ? h.ob === sel.ob : sel.route ? WAYS[sel.route] && h.route === sel.route : sel.zone ? (h.zone ?? (h.pv && R.zs?.[Math.floor(h.pv[0] / ZF)]?.id)) === sel.zone : false);
   // Mặt đứng gần điểm bấm nhất, và mặt phẳng ngang ở cao độ z: để dời tuyến cáp và dời bản đồ.
-  const wallNear = p => nearW(G, p.x, p.y), flatHit = z => { const k = (z - ray.ray.origin.z) / ray.ray.direction.z; return k > 0 && isFinite(k) ? ray.ray.at(k, V3()) : null; };
+  const wallNear = p => nearV(G, p.toArray()), flatHit = z => { const k = (z - ray.ray.origin.z) / ray.ray.direction.z; return k > 0 && isFinite(k) ? ray.ray.at(k, V3()) : null; };
   const overHouse = e => { aim(e); return parts.nha.visible && ray.intersectObjects(parts.nha.children, true).some(h => h.object.isMesh); };
-  const movable = () => sel && (sel.dev || sel.pvs?.size || sel.ob != null || sel.rail != null || WAYS[sel.route] || sel.zone);
+  const movable = () => sel && (sel.vach || sel.truc || sel.dev || sel.pvs?.size || sel.ob != null || sel.rail != null || WAYS[sel.route] || sel.zone);
   // Kéo phần dây trên mái: tìm đúng làn dây của mái đang nắm. Nhà kết hợp thì mỗi Zone có làn riêng.
   const roofLane = h => { const t = T.find(q => q.id === h.route); if (!G.B) { const {x, y, z} = h.at; if (!(z > G.H - .5 && x > -.025 && x < G.L + .025 && y > -.025 && y < G.W + .025) || !t?.roof) return null; const f = t.roof; return {...f, g: f.side && R.faces === 2 && !G.flat && h.at.y > G.W / 2 !== !!f.f ? 1 - f.f : f.f}; }
     const b = blockAt(G, h.at.x, h.at.y), f = b && h.at.z > b.H - .5 && t?.roofs?.[b.z.id]; if (!f) return null; const y = blkIn(b, h.at.toArray())[1], g = f.side && b.R.faces === 2 && y > b.G.W / 2 !== !!f.f ? 1 - f.f : f.f; return {...f, g: b.i * ZF + g, f: b.i * ZF + f.f, key: b.z.id}; };
@@ -337,7 +385,7 @@ function View3D(stage, on) {
   const laneAt = (h, keep) => { const t = T.find(q => q.id === h.route); if (!t?.drop) return null; let best = null; const p = h.at, S = V3(), E = V3(), c = V3(); for (const r of t.runs) if (G.B ? r.z : r.drop) for (let i = 1; i < r.p.length; i++) { S.set(...r.p[i - 1]); E.set(...r.p[i]); const d = E.clone().sub(S), k = Math.max(0, Math.min(1, c.copy(p).sub(S).dot(d) / (d.lengthSq() || 1))), m = S.addScaledVector(d, k).distanceTo(p) - (r.z === keep ? .22 : 0); if (!best || m < best.m) best = {m, z: r.z, up: Math.abs(d.z) > Math.hypot(d.x, d.y), end: i > r.p.length - 2 || i < 2}; } if (!best || best.m > .3) return null;
     const f = t.roofs?.[best.z], q = G.at(t.drop.S, 0, 0), db = G.wall(D[0].w, D[0].u, 0), near = q => Math.hypot(p.x - q[0], p.y - q[1]) < .6; return {z: best.z, up: best.up, all: !f || f.home || p.z < f.dz - .1 && (near(q) || near(db) || Math.abs(p.z - t.drop.dz) < .2)}; };
   // Vị trí con trỏ trên vòng tường: lấy mặt tường đang nằm dưới con trỏ, của nhà nào cũng được. Ra ngoài mặt tường thì tính tiếp quanh góc theo mặt tường vừa đi qua.
-  const loopHit = (k, e) => { const c = G.len.map((_, w) => wallHit(w)).filter(Boolean).sort((a, b) => a.t - b.t)[0], p = c ?? wallHit(k.w, true); if (!p) return null; k.w = p.w; let S = G.start[p.w] + Math.max(-G.P / 2, Math.min(G.P / 2, p.u));
+  const loopHit = (k, e) => { const c = G.len.slice(0, G.nw).map((_, w) => wallHit(w)).filter(Boolean).sort((a, b) => a.t - b.t)[0], p = c ?? wallHit(k.w, true); if (!p) return null; k.w = p.w; let S = G.start[p.w] + Math.max(-G.P / 2, Math.min(G.P / 2, p.u));
     // Ngoài mặt tường thì chỉ đi nhanh bằng tay kéo, kẻo mặt tường nhìn xiên làm dây vọt sang phía khuất.
     const m = [e.clientX, e.clientY]; if (!c && k.at) { const px = Math.hypot(m[0] - k.at[0], m[1] - k.at[1]), far = cam.position.distanceTo(V3(...G.at(k.S, p.z, 0))), lim = px * 2 * far * Math.tan(cam.fov * Math.PI / 360) / canvas.clientHeight; S = k.S + Math.max(-lim, Math.min(lim, S - k.S)); } k.S = S; k.at = m; return {S, z: p.z}; };
   // Mặt mái dưới con trỏ, khác mặt đang giữ tấm: để kéo tấm thả sang mái khác, nhà khác.
@@ -347,9 +395,12 @@ function View3D(stage, on) {
   stage.addEventListener('pointerdown', e => {
     if (e.target !== canvas || !root) return; cancelAnimationFrame(anim); down = {x: e.clientX, y: e.clientY}; if (e.button || !e.isPrimary || rule) return; if (e.shiftKey) { ctl.enabled = false; drag = {box: boxAt(e), b0: boxAt(e)}; canvas.setPointerCapture?.(e.pointerId); return; } const h = hit(e);
     if (mapOn && parts.nen?.visible && !same(h) && !h && !overHouse(e)) { aim(e); const p = flatHit(-.12); if (p) { ctl.enabled = false; drag = {map: p}; canvas.setPointerCapture?.(e.pointerId); return; } }
-    if (!movable() || !same(h)) return; ctl.enabled = false; aim(e);
-    if (h.dev) { const q = D.find(x => x.id === h.dev), p = wallHit(q.w, true); drag = {dev: h.dev, du: p ? q.u - p.u : 0, dz: p ? q.z - p.z : 0, w: q.w}; }
-    else if (h.route) { const dn = h.route === 'dc' || h.route === 'pe', sv = h.route === 'svc', mt = D.find(q => q.kind === 'meter'), RF = dn && roofLane(h), roof = h.route === 'tru', low = h.at.z < (sv ? mt.z - .02 : D[0].z - .32), ln = dn && !RF && !(h.route === 'pe' && low) ? laneAt(h, sel.rz) : null, w = ln || !dn && !sv ? wallNear(h.at) : dn ? D[0].w : low ? wallNear(h.at) : mt.w; drag = {route: h.route, w, z: h.at.z, from: roof ? h.at : wallHit(w, true), roof, ...(RF ? {top: RF} : {}), low, s: wayStart(R, V, D, T)}; if (ln) { const t0 = T.find(q => q.id === h.route), k = {w, z: ln.all ? null : ln.z, up: ln.up || !ln.all && Math.abs(h.at.z - t0.roofs[ln.z].dz) > .15, t0, way0: {...V.way}}; k.p0 = {S: G.start[w] + (drag.from?.u ?? 0), z: h.at.z}; k.S = k.p0.S; k.at = [e.clientX, e.clientY]; drag.wire = k; } }
+    if (h?.cat != null) { ctl.enabled = false; aim(e); drag = {cat: h.cat, from: flatHit(.05), c0: cutC}; canvas.setPointerCapture?.(e.pointerId); return; }
+    if (!movable() || !same(h)) return; ctl.enabled = false; aim(e); if (h.truc && V.truc?.k === 'ong') h.route = 'dc';
+    if (h.vach) drag = {vach: 1, z: h.at.z, from: flatHit(h.at.z), g0: G.wall0(G.V.w, G.V.u, 0)};
+    else if (h.truc && !h.route) drag = {truc: 1, z: h.at.z, from: flatHit(h.at.z), p0: trucAt(V, G, D[0]).p};
+    else if (h.dev) { const q = D.find(x => x.id === h.dev), p = wallHit(q.w, true); drag = {dev: h.dev, du: p ? q.u - p.u : 0, dz: p ? q.z - p.z : 0, w: q.w}; }
+    else if (h.route) { const dn = h.route === 'dc' || h.route === 'pe', sv = h.route === 'svc', mt = D.find(q => q.kind === 'meter'), RF = dn && !h.truc && roofLane(h), roof = h.route === 'tru', low = h.at.z < (sv ? mt.z - .02 : D[0].z - .32), ln = h.truc ? {z: null, up: true, all: true} : dn && !RF && !(h.route === 'pe' && low) ? laneAt(h, sel.rz) : null, w = ln ? nearW(G, h.at.x, h.at.y) : !dn && !sv ? wallNear(h.at) : dn ? G.V?.w ?? D[0].w : low ? wallNear(h.at) : mt.w; drag = {route: h.route, w, z: h.at.z, from: roof ? h.at : wallHit(w, true), roof, ...(RF ? {top: RF} : {}), low, s: wayStart(R, V, D, T)}; if (ln) { const t0 = T.find(q => q.id === h.route), k = {w, z: ln.all ? null : ln.z, up: ln.up || !ln.all && Math.abs(h.at.z - t0.roofs[ln.z].dz) > .15, t0, way0: {...V.way}}; k.p0 = {S: G.start[w] + (drag.from?.u ?? 0), z: h.at.z}; k.S = k.p0.S; k.at = [e.clientX, e.clientY]; drag.wire = k; } }
     else if (h.rail != null) { const L = railsOf(R), q = L[h.rail], o = L[h.rail ^ 1], k = q.h ? 1 : 0; drag = {rail: h.rail, z: h.at.z, f: q.f, k, mid: (q.a[k] + o.a[k]) / 2}; }
     else if (sel.zone) drag = {zone: sel.zone, z: h.at.z, from: h.at, z0: {...R.zs.find(z => z.id === sel.zone)}};
     else if (h.ob != null) { const o = R.obs[h.ob], p = roofHit(o.f || 0); drag = {ob: h.ob, p, o0: {...o}}; }
@@ -358,13 +409,19 @@ function View3D(stage, on) {
   }, true);
   stage.addEventListener('pointermove', e => {
     if (rule && !drag) { if (e.pointerType === 'mouse' && !e.buttons && root && e.target === canvas) { dimC = dimPoint(e); canvas.style.cursor = 'crosshair'; draw(); } return; }
-    if (!drag) { if (e.pointerType === 'mouse' && !e.buttons && root && e.target === canvas) { const h = hit1(e); canvas.style.cursor = same(h) ? 'move' : h && !h.zone ? 'pointer' : 'grab'; } return; }
+    if (!drag) { if (e.pointerType === 'mouse' && !e.buttons && root && e.target === canvas) { const h = hit1(e); canvas.style.cursor = same(h) || h?.cat != null ? 'move' : h && !h.zone ? 'pointer' : 'grab'; } return; }
     if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4 && !drag.on) return; if (!drag.on) { if (!drag.map && !drag.box) keepUndo(); drag.on = true; } aim(e); let ok = false;
     if (drag.map) { const p = flatHit(-.12); if (p) { drag.d = [p.x - drag.map.x, p.y - drag.map.y]; parts.nen.position.set(...drag.d, 0); draw(); } return; }
     if (drag.box) { drag.box = boxAt(e); return frame(drag.b0, drag.box); }
     if (drag.zone) { const p = flatHit(drag.z); if (p) { drag.zs = zPut(R.zs, drag.zone, {x: drag.z0.x + p.x - drag.from.x, y: drag.z0.y + p.y - drag.from.y}); const q = drag.zs.zs.find(z => z.id === drag.zone); ghostZ = {...q, x: q.x + drag.zs.dx, y: q.y + drag.zs.dy}; outline(); draw(); } return; }
     if (drag.ob != null) { const f = drag.o0.f || 0, F = fa(R, f), p = roofHit(f); if (p && drag.p) { drag.obs = R.obs.map((o, i) => i === drag.ob ? {...o, u: +Math.max(0, Math.min(F.len - o.w, drag.o0.u + p[0] - drag.p[0])).toFixed(2), v: +Math.max(0, Math.min(F.s - o.d, drag.o0.v + p[1] - drag.p[1])).toFixed(2)} : o); R.obs = drag.obs; outline(); draw(); } return; }
-    if (drag.dev) { const q = D.find(x => x.id === drag.dev), c = G.len.map((_, w) => wallHit(w)).filter(Boolean).sort((a, b) => a.t - b.t)[0] ?? wallHit(q.w, true); if (c) { if (c.w !== drag.w) { drag.w = c.w; drag.du = 0; } ok = place3(q, {w: c.w, u: c.u + drag.du, z: c.z + drag.dz}); if (ok) { V.use = true; relayout(); } } }
+    if (drag.cat != null) { const p = flatHit(.05); if (!p || !drag.from) return; const c = drag.c0, r = x => +x.toFixed(2); let n;
+      if (drag.cat === 'c') n = {x: r(Math.max(-1, Math.min(G.L + 1, c.x + p.x - drag.from.x))), y: r(Math.max(-1, Math.min(G.W + 1, c.y + p.y - drag.from.y))), a: r(c.a), g: r(c.g)};
+      else { const th = Math.atan2(p.y - c.y, p.x - c.x) * 180 / Math.PI, up = drag.cat === 'a0', o = up ? c.a - c.g / 2 : c.a + c.g / 2, k = (((up ? th - o : o - th) % 360) + 360) % 360, g = Math.max(30, Math.min(180, k > 270 ? 30 : k)); n = {x: r(c.x), y: r(c.y), a: r(up ? o + g / 2 : o - g / 2), g: Math.round(g)}; }
+      V.cat = {...V.cat, ...n}; setCut(); draw(); on.cat?.(cutC); return; }
+    if (drag.vach) { const p = flatHit(drag.z); if (p && drag.from) { const P = [drag.g0[0] + p.x - drag.from.x, drag.g0[1] + p.y - drag.from.y], w = nearW(G, ...P), o = G.wall0(w, 0, 0), n = G.N[w], s = saveWall(G, {w, u: (P[0] - o[0]) * -n[1] + (P[1] - o[1]) * n[0], z: 0}); delete s.z; V.vach = {...V.vach, ...s}; if (!s.b) delete V.vach.b; V.use = true; relayout(); draw(); on.live?.(T, true); } return; }
+    if (drag.truc) { const p = flatHit(drag.z); if (p && drag.from) { const {b, g} = trucAt(V, G, D[0]), P = [drag.p0[0] + p.x - drag.from.x, drag.p0[1] + p.y - drag.from.y], l = b ? zIn(b.z, ...P) : P; V.truc = {...V.truc, x: +Math.max(.22, Math.min(g.L - .22, l[0])).toFixed(2), y: +Math.max(.22, Math.min(g.W - .22, l[1])).toFixed(2)}; V.use = true; relayout(); draw(); on.live?.(T, true); } return; }
+    if (drag.dev) { const q = D.find(x => x.id === drag.dev), pv = G.V && wallHit(G.V.pw), c = onV(G, q.w) && pv ? pv : onV(G, q.w) && q.id === 'db' ? wallHit(q.w, true) : G.len.map((_, w) => wallHit(w)).filter(Boolean).sort((a, b) => a.t - b.t)[0] ?? wallHit(q.w, true); if (c) { if (c.w !== drag.w) { drag.w = c.w; drag.du = 0; } ok = place3(q, {w: c.w, u: c.u + drag.du, z: c.z + drag.dz}); if (ok) { V.use = true; relayout(); } } }
     else if (drag.top) { const k = drag.top, p = roofHit(k.g); if (p) { k.p0 ??= p; const d = [p[0] - k.p0[0], (p[1] - k.p0[1]) * (k.g === k.f ? 1 : -1)]; const w = wayRoof(k, d[k.side ? 1 : 0], d[k.side ? 0 : 1] * k.out); V.way = {...V.way, ...(k.key ? {['rob@' + k.key]: w.rob, ['rop@' + k.key]: w.rop} : w)}; V.use = true; T = routes(R, G, D, V.way); cables(); look(true); ok = true; } }
     else if (drag.wire) { const k = drag.wire, p = loopHit(k, e); if (p) {
       // Đoạn đang nắm chạy sát con trỏ. Chiều còn lại chỉ chạy khi kéo lệch hẳn, để tay hơi run không làm đổi cả hai.
@@ -380,6 +437,7 @@ function View3D(stage, on) {
   addEventListener('pointerup', stop); addEventListener('pointercancel', stop);
   canvas.addEventListener('keydown', e => {
     const a = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]}[e.key]; if (e.ctrlKey || e.metaKey) return; if (!a && !'+=-'.includes(e.key)) return; e.preventDefault(); if (!a) return zoom(e.key === '-' ? 1.2 : 1 / 1.2);
+    if (sel?.vach || sel?.truc) return on.nud?.(...a);
     if (sel?.route && WAYS[sel.route]) { keepUndo(); V.way = {...V.way, ...wayStep(T, sel.route, sel.rz, wayStart(R, V, D, T), a[0] * .1, a[1] * .1)}; V.use = true; relayout(true); return on.moved?.(); }
     if (sel?.dev || sel?.pvs?.size) { keepUndo(); const q = sel.dev && D.find(x => x.id === sel.dev), F = R.layout.map((_, f) => f).filter(f => group3(f).length), k = e.shiftKey ? .01 : .1, done = q ? place3(q, {u: q.u + a[0] * k, z: q.z + a[1] * k}) : F.length && (F.length === 1 || !a[1]) && F.every(f => groupOK(R, f, group3(f), a[0] * k, a[1] * k)) && F.every(f => placeRaw(f, a[0] * k, a[1] * k)); if (!done) return on.unmark?.(); V.use = true; if (!q) panels(); relayout(true); return on.moved?.(); }
     const d = cam.position.clone().sub(ctl.target), s = new T3.Spherical().setFromVector3(V3(d.x, d.z, -d.y)); s.theta += a[0] * .15; s.phi = Math.max(.02, Math.min(Math.PI - .02, s.phi - a[1] * .12)); const n = V3().setFromSpherical(s); cam.position.copy(ctl.target).add(V3(n.x, -n.z, n.y)); ctl.update(); draw();
@@ -390,7 +448,7 @@ function View3D(stage, on) {
   function zoom(k) { cancelAnimationFrame(anim); cam.position.sub(ctl.target).multiplyScalar(k).add(ctl.target); ctl.update(); draw(); }
   const placeRaw = (f, du, dv) => { const L = group3(f).map(i => R.layout[f][i] = {...R.layout[f][i], u: +(R.layout[f][i].u + du).toFixed(3), v: +(R.layout[f][i].v + dv).toFixed(3)}); on.put?.(L); return true; };
   // Bấm chọn: app.js giữ danh sách đang chọn, dùng chung cho bản đồ và 3D.
-  function select(h, add) { const ln = h?.route && h.at && (h.route === 'dc' || h.route === 'pe') ? (roofLane(h)?.key ?? (l => l && !l.all ? l.z : null)(laneAt(h, sel?.rz))) : null; on.pick?.(h ? {dev: h.dev, route: h.route, rz: ln, rail: h.rail, ob: h.ob, zone: h.zone, pv: h.pv && R.layout[h.pv[0]][h.pv[1]].id} : null, !!add); }
+  function select(h, add) { const ln = h?.route && h.at && (h.route === 'dc' || h.route === 'pe') ? (roofLane(h)?.key ?? (l => l && !l.all ? l.z : null)(laneAt(h, sel?.rz))) : null; on.pick?.(h ? {dev: h.dev, route: h.route, rz: ln, rail: h.rail, ob: h.ob, zone: h.zone, vach: h.vach, truc: h.truc, fr: h.fr, dat: h.dat, pv: h.pv && R.layout[h.pv[0]][h.pv[1]].id} : null, !!add); }
   const boxAt = e => { const b = canvas.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }, boxE = document.createElement('div'); boxE.className = 'v3-box'; boxE.hidden = true; stage.append(boxE);
   function frame(a, b) { boxE.hidden = !a; if (a) boxE.style.cssText = `left:${canvas.offsetLeft + Math.min(a[0], b[0])}px;top:${canvas.offsetTop + Math.min(a[1], b[1])}px;width:${Math.abs(a[0] - b[0])}px;height:${Math.abs(a[1] - b[1])}px`; }
   function inBox(a, b) { const w = canvas.clientWidth, h = canvas.clientHeight, p = V3(), out = []; R.layout.forEach((l, f) => { for (const q of l) { p.set(...G.roof(f, q.u + q.w / 2, q.v + q.h / 2, lf(f))).project(cam); const x = (p.x + 1) / 2 * w, y = (1 - p.y) / 2 * h; if (p.z < 1 && x > Math.min(a[0], b[0]) && x < Math.max(a[0], b[0]) && y > Math.min(a[1], b[1]) && y < Math.max(a[1], b[1])) out.push(q.id); } }); return out; }
@@ -405,18 +463,19 @@ function View3D(stage, on) {
     // Bấm phải: vật dưới con trỏ, và bỏ lần kéo đang dở.
     under(e) { const h = hit(e); return h && {...h, rz: h.route && h.at && (h.route === 'dc' || h.route === 'pe') ? (roofLane(h)?.key ?? (l => l && !l.all ? l.z : null)(laneAt(h, sel?.rz))) : null, pv: h.pv && R.layout[h.pv[0]][h.pv[1]].id}; }, cancel() { down = drag = null; ctl.enabled = true; }, isCanvas: e => e.target === canvas,
     go, zoom, setSel(q) { sel = q; outline(); draw(); }, ghost, resize, fit: () => fly(view(SCENES.some(s => s[0] === current) ? current : 'all')),
-    restore(s) { current = s.id; xray = s.xray; labelMode = s.labels === true ? 1 : +s.labels || 0; hide = new Set(s.hide); cables(); look(); fly(s.cam); },
-    save: () => ({cam: {pos: cam.position.toArray().map(x => +x.toFixed(2)), target: ctl.target.toArray().map(x => +x.toFixed(2))}, xray, labels: labelMode, hide: [...hide]}),
+    restore(s) { current = s.id; kind = s.kind ?? 'all'; xray = s.xray; labelMode = s.labels === true ? 1 : +s.labels || 0; hide = new Set(s.hide); cables(); look(); fly(s.cam); },
+    save: () => ({cam: {pos: cam.position.toArray().map(x => +x.toFixed(2)), target: ctl.target.toArray().map(x => +x.toFixed(2))}, xray, labels: labelMode, hide: [...hide], ...(kind === 'cat' || kind === 'dat' ? {kind} : {})}),
+    cat(c) { V.cat = c; kind === 'cat' && (setCut(), draw()); }, get cut() { return cutC; },
     tag(t, show) { show ? hide.delete(t) : hide.add(t); on.hid?.(current, [...hide]); look(); }, hides(l) { hide = new Set(l); on.hid?.(current, l); look(); },
     mapMode(v) { mapOn = v; canvas.style.cursor = ''; on.change?.(); }, xray(v) { xray = v; cables(); look(); }, labels(v) { labelMode = v; draw(); on.change?.(); },
     // Ảnh một góc nhìn cho bản vẽ: rộng w, cao h theo đơn vị bản vẽ, k lần điểm ảnh. Trả về ảnh và nhãn để ghi thành chữ thật.
     shot(id, w, h, k, bg) {
       const o = {p: cam.position.clone(), t: ctl.target.clone(), x: xray, h: hide, c: current, l: labelMode}, gc = ground.color.clone(), mc = document.createElement('canvas').getContext('2d'); mc.font = "600 12px 'Be Vietnam Pro',Arial,sans-serif";
-      current = id; hide = new Set(); xray = id === 'xray'; cables(); look(true); if (mark) mark.visible = false; gl.setPixelRatio(1); gl.setSize(Math.round(w * k), Math.round(h * k), false); cam.aspect = w / h; cam.updateProjectionMatrix();
+      const k0 = kind; still = true; current = kind = id; hide = new Set(); xray = id === 'xray'; cables(); look(true); if (mark) mark.visible = false; gl.setPixelRatio(1); gl.setSize(Math.round(w * k), Math.round(h * k), false); cam.aspect = w / h; cam.updateProjectionMatrix();
       const v = view(id); cam.position.set(...v.pos); cam.lookAt(...v.target); cam.updateMatrixWorld(); scene.background = new T3.Color(bg); ground.color.copy(hex(tint(bg, .9))); clip(); gl.render(scene, cam); const url = canvas.toDataURL('image/jpeg', .9);
       const sp = id === 'all' && w < 700 ? null : spots(w, h, 1); sp?.out.forEach(q => { q.w = mc.measureText(q.s).width + 20; }); const lab = sp ? arrange(sp, w, h, [], false).filter(q => !q.off) : [];
-      scene.background = null; ground.color.copy(gc); current = o.c; hide = o.h; xray = o.x; labelMode = o.l; cam.position.copy(o.p); ctl.target.copy(o.t); cables(); look(true); resize(); ctl.update(); return {url, labels: lab, w, h};
+      scene.background = null; ground.color.copy(gc); still = false; kind = k0; current = o.c; hide = o.h; xray = o.x; labelMode = o.l; cam.position.copy(o.p); ctl.target.copy(o.t); cables(); look(true); resize(); ctl.update(); return {url, labels: lab, w, h};
     },
-    get state() { return {mapOn, current, xray, labels: labelMode, hide, sel, D, T, G}; },
+    get state() { return {mapOn, current, kind, xray, labels: labelMode, hide, sel, D, T, G}; },
   };
 }

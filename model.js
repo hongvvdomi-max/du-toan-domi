@@ -19,9 +19,9 @@ function geom(R) {
   // Khung: cụm tấm bắt đầu ở đúng độ cao chân thấp, phía trước cụm thì dây nằm trên sàn.
   // Mái bằng có khung nghiêng: mỗi dãy là một mặt nghiêng riêng, chỗ thấp nhất của dãy nào cũng cao bằng nhau. Ngoài dãy là mặt sàn.
   // Danh sách dãy đọc từ chỗ đứng của tấm. Đang kéo tấm thì gọi re() để đọc lại.
-  let RK = null; const racks = () => RK ??= tl ? racksOf(R.layout?.[0] ?? []) : [], tn = Math.tan(tl * Math.PI / 180), sn = Math.sin(tl * Math.PI / 180), cs = Math.cos(tl * Math.PI / 180);
+  let RK = null; const racks = () => RK ??= tl ? flipRacks(racksOf(R.layout?.[0] ?? []), R.f.st) : [], tn = Math.tan(tl * Math.PI / 180), sn = Math.sin(tl * Math.PI / 180), cs = Math.cos(tl * Math.PI / 180);
   const rackAt = (u, v, L = racks(), e = .15) => { const C = L.filter(k => u > k.u0 - e && u < k.u1 + e && v > k.v0 - e && v < k.v1 + e); if (C.length < 2) return C[0]; let b = null, m = e; for (const k of C) for (const q of k.pv) { const d = Math.max(q.u - u, u - q.u - q.w, q.v - v, v - q.v - q.h, 0); if (d < m) { m = d; b = k; } } return b; };
-  const onRack = k => k ? (u, v, h = 0) => [u, v - h * sn, H + leg + .06 + (v - k.v0) * tn + h * cs] : (u, v, h = 0) => [u, v, H + h], pl = (f, u, v, L) => tl ? onRack(rackAt(u, v, L)) : (a, b, h) => roof(f, a, b, h);
+  const onRack = k => k?.s < 0 ? (u, v, h = 0) => [u, v + h * sn, H + leg + .06 + (k.v1 - v) * tn + h * cs] : k ? (u, v, h = 0) => [u, v - h * sn, H + leg + .06 + (v - k.v0) * tn + h * cs] : (u, v, h = 0) => [u, v, H + h], pl = (f, u, v, L) => tl ? onRack(rackAt(u, v, L)) : (a, b, h) => roof(f, a, b, h);
   const roof = (f, u, v, h = 0) => tl ? onRack(rackAt(u, v))(u, v, h) : flat ? [u, v * c - h * t, Math.max(H + .03, deck + v * t + h * c)] : f === 0 ? [u, v * c - h * t, H + v * t + h * c] : [u, W - v * c + h * t, H + v * t + h * c];
   const wall = (w, u, z, off = 0) => { const [x, y] = base(w, u); return [x + N[w][0] * off, y + N[w][1] * off, z]; };
   const at = (S, z, off = 0) => { S = ((S % P) + P) % P; let w = 3; while (w && S < start[w] - 1e-9) w--; const u = S - start[w];
@@ -34,34 +34,55 @@ function geom(R) {
 // Trả về các thanh {k: loại, a, b: hai đầu trong không gian}. keo: kèo, cot: cột, xago: xà gồ, giang: giằng, thanh đứng, thanh xiên.
 const LEG = 2.4;
 function frameOf(R, G) {
-  if (G.B) { const L = G.B.map(b => ({b, F: frameOf(b.R, b.G)})).filter(q => q.F.n), sum = k => L.reduce((t, q) => t + q.F[k], 0); return {...(L[0]?.F ?? {}), bars: L.flatMap(({b, F}) => F.bars.map(q => ({...q, a: b.put(q.a), b: b.put(q.b)}))), n: sum('n'), total: sum('total'), list: L}; }
+  if (G.B) { const L = G.B.map(b => ({b, F: frameOf(b.R, b.G)})).filter(q => q.F.n), sum = k => L.reduce((t, q) => t + q.F[k], 0); return {...(L[0]?.F ?? {}), bars: L.flatMap(({b, F}) => F.bars.map(q => ({...q, z: b.z.id, a: b.put(q.a), b: b.put(q.b)}))), n: sum('n'), total: sum('total'), kg: sum('kg'), be: sum('be'), list: L}; }
   const all = R.layout[0] ?? []; if (mtOf(R) !== 'khung' || !all.length) return {bars: [], n: 0};
   if (!G.tl) return frameOne(R, G, all, (u, v, h) => G.roof(0, u, v, h));
   // Mái bằng: mỗi dãy một khung riêng. Số liệu ghi trên bản vẽ lấy theo dãy lớn nhất.
   const S = G.racks().map(k => ({k, F: frameOne(R, G, k.pv, G.onRack(k))})), big = S.reduce((a, b) => b.k.pv.length > a.k.pv.length ? b : a), sum = q => S.reduce((t, s) => t + s.F[q], 0), len = {}; for (const {F} of S) for (const q in F.len) len[q] = (len[q] ?? 0) + F.len[q];
-  return {...big.F, bars: S.flatMap(s => s.F.bars), n: sum('n'), total: sum('total'), len, sets: S.length, one: big.F, rack: big.k, kinds: rackKinds(S.map(s => s.k))};
+  return {...big.F, bars: S.flatMap(s => s.F.bars), n: sum('n'), total: sum('total'), kg: sum('kg'), be: sum('be'), len, sets: S.length, one: big.F, rack: big.k, kinds: rackKinds(S.map(s => s.k))};
 }
 // Cỡ các dãy: [['2 × 5 tấm', số dãy]]. Dãy khuyết tấm thì ghi số tấm.
 const rackSize = k => { const r = new Set(k.pv.map(q => Math.round(q.v * 20))).size, c = new Set(k.pv.map(q => Math.round(q.u * 20))).size; return r * c === k.pv.length ? `${r} × ${c} tấm` : `${k.pv.length} tấm`; };
 const rackKinds = L => { const by = {}; for (const k of L) { const t = rackSize(k); by[t] = (by[t] ?? 0) + 1; } return Object.entries(by).sort((a, b) => b[1] - a[1]); };
 // Một khung đỡ các tấm l. at: điểm trên mặt nghiêng của khung.
 function frameOne(R, G, l, at) {
-  const out = [];
-  const u0 = Math.min(...l.map(q => q.u)) - .08, u1 = Math.max(...l.map(q => q.u + q.w)) + .08, v0 = Math.min(...l.map(q => q.v)) - .08, v1 = Math.max(...l.map(q => q.v + q.h)) + .08, tall = G.leg >= 1.2, B = .05;
-  const add = (k, a, b) => out.push({k, a, b}), nk = Math.max(2, Math.ceil((u1 - u0 - .6) / (tall ? 3 : 2.4)) + 1), us = Array.from({length: nk}, (_, i) => u0 + .3 + (u1 - u0 - .6) * i / (nk - 1)), span = v1 - v0;
+  const st = R.fr ?? '', al = !!FRAMES[st]?.al, low3 = st === 'thap', out = [];
+  const u0 = Math.min(...l.map(q => q.u)) - .08, u1 = Math.max(...l.map(q => q.u + q.w)) + .08, v0 = Math.min(...l.map(q => q.v)) - .08, v1 = Math.max(...l.map(q => q.v + q.h)) + .08, tall = FRAMES[st] ? st === 'cao' : G.leg >= 1.2, B = .05;
+  const add = (k, a, b) => out.push({k, a, b}), nk = Math.max(2, Math.ceil((u1 - u0 - .6) / (al ? 1.4 : tall ? 3 : 2.4)) + 1), us = Array.from({length: nk}, (_, i) => u0 + .3 + (u1 - u0 - .6) * i / (nk - 1)), span = v1 - v0;
   // Xà gồ: tấm dọc thì nằm ngay dưới hai điểm kẹp của mỗi hàng tấm, tấm ngang thì chia đều không quá 1,2 m.
   const rl = railsOf({...R, layout: [l]}), xs = l.every(q => q.h >= q.w) ? [...new Set(rl.map(q => +q.a[1].toFixed(2)))].sort((a, b) => a - b) : Array.from({length: Math.max(2, Math.ceil(span / 1.2) + 1)}, (_, i, n = Math.max(2, Math.ceil(span / 1.2) + 1)) => v0 + .15 + (span - .3) * i / (n - 1));
+  if (al) return frameTri(R, G, {us, u0, u1, v0, v1, span, st}, at, add, out);
   for (const v of xs) add('xago', at(u0, v, 0), at(u1, v, 0));
   const hk = -B, over = tall ? Math.min(.9, span * .2) : Math.min(.45, span * .12), nc = Math.max(2, Math.ceil((span - 2 * over) / (tall ? 4.5 : 3)) + 1), vs = Array.from({length: nc}, (_, i) => v0 + over + (span - 2 * over) * i / (nc - 1)), foot = (u, v) => [...at(u, v, hk).slice(0, 2), G.H], low = .3;
   // Độ cao trục kèo ngay trên cột. Kèo nghiêng nên cột đi thẳng đứng từ sàn lên đúng trục kèo.
   for (const u of us) { const head = at(u, v0, hk), tail = at(u, v1, hk); add('keo', head, tail); for (const v of vs) { add('cot', foot(u, v), at(u, v, hk)); }
     if (tall) { const bot = v => { const p = at(u, v, hk); return [p[0], p[1], p[2] - low]; }, a = vs[0], n = Math.max(2, Math.round((v1 - a) / .554)); add('giang', bot(a), bot(v1)); add('giang', head, bot(a)); for (let i = 1; i <= n; i++) { const v = a + (v1 - a) * i / n; add('giang', bot(v), at(u, v, hk)); } }
-    else { const z = G.H + .07; add('giang', [u, foot(u, vs[0])[1], z], [u, foot(u, vs[nc - 1])[1], z]); vs.forEach((v, i) => { const p = at(u, v, hk), h = p[2] - G.H; if (h < .35) return; const d = Math.min(.3, h * .5), s = i === nc - 1 ? -1 : 1; add('chong', [p[0], p[1], p[2] - d], at(u, v + s * d, hk)); }); } }
-  for (const v of tall ? [vs[0], vs[nc - 1]] : [vs[0], vs[nc - 1]]) for (const dz of tall ? [low, Math.min(1.2, G.leg * .5)] : [.03]) { const p = at(us[0], v, hk), q = at(us[nk - 1], v, hk); add(tall ? 'giang' : 'chong', [p[0], p[1], p[2] - dz], [q[0], q[1], q[2] - dz]); }
-  const len = {}; for (const b of out) len[b.k] = (len[b.k] ?? 0) + dist(b.a, b.b);
-  return {bars: out, n: nk, posts: nc, tall, over, span, width: u1 - u0, xs: xs.length, len, total: Object.values(len).reduce((a, b) => a + b, 0), step: tall ? (v1 - vs[0]) / Math.max(2, Math.round((v1 - vs[0]) / .554)) : 0, low: vs.length ? at(us[0], vs[0], hk)[2] - G.H : 0, high: at(us[0], vs[nc - 1], hk)[2] - G.H};
+    else if (!low3) { const z = G.H + .07; add('giang', [u, foot(u, vs[0])[1], z], [u, foot(u, vs[nc - 1])[1], z]); vs.forEach((v, i) => { const p = at(u, v, hk), h = p[2] - G.H; if (h < .35) return; const d = Math.min(.3, h * .5), s = i === nc - 1 ? -1 : 1; add('chong', [p[0], p[1], p[2] - d], at(u, v + s * d, hk)); }); } }
+  if (!low3) for (const v of [vs[0], vs[nc - 1]]) for (const dz of tall ? [low, Math.min(1.2, G.leg * .5)] : [.03]) { const p = at(us[0], v, hk), q = at(us[nk - 1], v, hk); add(tall ? 'giang' : 'chong', [p[0], p[1], p[2] - dz], [q[0], q[1], q[2] - dz]); }
+  const len = lenOf(out), zv = [vs[0], vs[nc - 1]].map(v => at(us[0], v, hk)[2] - G.H);
+  return {bars: out, kg: frameKg(len, false), be: 0, n: nk, posts: nc, tall, over, span, width: u1 - u0, xs: xs.length, len, total: Object.values(len).reduce((a, b) => a + b, 0), step: tall ? (v1 - vs[0]) / Math.max(2, Math.round((v1 - vs[0]) / .554)) : 0, low: Math.min(...zv), high: Math.max(...zv)};
 }
-const STEEL = {keo: ['Kèo', '#b03a2e'], cot: ['Cột', '#b03a2e'], xago: ['Xà gồ', '#14647a'], giang: ['Giằng, thanh đứng, thanh xiên', '#1f4fe0'], chong: ['Thanh chống góc, thanh nối đầu cột', '#59646d']};
+const lenOf = L => { const len = {}; for (const b of L) if (b.k !== 'be') len[b.k] = (len[b.k] ?? 0) + dist(b.a, b.b); return len; };
+// Khối lượng khung ước theo mét thanh, kg/m. Thép hộp 50x100x1,8, 80x80x2, 50x50x1,5, 45x45x1,4, 40x40x1,4. Nhôm định hình khoảng 0,9 kg/m.
+const KGM = {keo: 4.2, cot: 4.9, xago: 2.3, giang: 1.9, chong: 1.7}, BLOCK = 30, frameKg = (len, al) => Object.entries(len).reduce((t, [k, v]) => t + v * (al ? .9 : KGM[k] ?? 2), 0);
+// Tam giác nhôm: thanh nằm sát sàn, thanh nghiêng đỡ rail, chống sau và chống giữa. Bản đối trọng đè khối bê tông lên hai đầu thanh nằm.
+function frameTri(R, G, {us, u0, u1, v0, v1, span, st}, at, add, out) {
+  const hk = -.05, z = G.H + .03, up = at(us[0], v1, hk)[2] > at(us[0], v0, hk)[2], lo = up ? v0 : v1, hi = up ? v1 : v0, k = up ? 1 : -1, back = hi - k * span * .12, mid = lo + k * span * .5;
+  for (const u of us) { const y = v => at(u, v, hk)[1], f = v => [u, y(v), z]; add('keo', at(u, v0, hk), at(u, v1, hk)); add('giang', f(lo), f(hi)); add('cot', f(back), at(u, back, hk)); add('cot', f(lo + k * .06), at(u, lo + k * .06, hk)); add('chong', f(back - k * .05), at(u, mid, hk));
+    if (st === 'doi') for (const v of [lo + k * .35, hi - k * .3]) add('be', [u - .2, y(v), z + .1], [u + .2, y(v), z + .1]); }
+  const len = lenOf(out), zv = [lo, hi].map(v => at(us[0], v, hk)[2] - G.H); return {bars: out, kg: frameKg(len, true), be: out.filter(b => b.k === 'be').length, n: us.length, posts: 2, tall: false, over: 0, span, width: u1 - u0, xs: 0, len, total: Object.values(len).reduce((a, b) => a + b, 0), step: 0, low: zv[0], high: zv[1], u: [u0, u1], al: true};
+}
+// ---------- Bồn nước, máy nước nóng đặt trên mái ----------
+// Hình của một vật: các thanh tròn {a, b, r, k}. P: bốn góc chân đế trên mái, P[0] tới P[1] dọc nóc, P[0] tới P[3] theo dốc. Trả về null thì vẽ khối hộp.
+function obsShape(o, P) {
+  const hot = /máy nước nóng/i.test(o.n), tank = /^bồn inox/i.test(o.n); if (!hot && !tank) return null; const at = (s, t, z = 0) => [0, 1, 2].map(i => P[0][i] + (P[1][i] - P[0][i]) * s + (P[3][i] - P[0][i]) * t + (i === 2 ? z : 0)), Z = P.map(p => p[2]), hi = Math.max(...Z), out = [], add = (k, a, b, r) => out.push({k, a, b, r}), fl = hi - Math.min(...Z) < .05, w = o.w, d = o.d;
+  if (hot) { const r = .23, n = Math.max(6, Math.round((w - .35) / .07)), zt = fl ? Math.max(.6, o.h - r) : .34, t1 = 1 - r / d - .04, T = s => at(s, t1, zt); add('bon', T(.02), T(.98), r); for (let i = 0; i < n; i++) { const s = (.18 + (w - .36) * i / (n - 1)) / w; add('ong', at(s, .05, .12), [0, 1, 2].map((j, _, __, p = at(s, .05, .12), q = T(s)) => q[j] + (p[j] - q[j]) * .12), .027); }
+    for (const s of [.1, .9]) { add('chan', at(s, .03, .03), at(s, t1, fl ? .06 : .05), .02); add('chan', at(s, t1, .02), T(s), .02); add('chan', at(s, .05, .08), T(s), .02); } add('chan', at(.08, .05, .1), at(.92, .05, .1), .025); return out; }
+  const b = .35, z = hi + b, flat = p => [p[0], p[1], 0], c = at(.5, .5); if (/đứng/i.test(o.n)) { const r = Math.min(w, d) / 2; add('bon', [c[0], c[1], z], [c[0], c[1], z + o.h * .9], r); add('nap', [c[0], c[1], z + o.h * .9], [c[0], c[1], z + o.h], r * .35); for (const [s, t] of [[.18, .18], [.82, .18], [.82, .82], [.18, .82]]) { const p = at(s, t); add('chan', p, [p[0], p[1], z], .03); } return out; }
+  const lie = w >= d, r = Math.min(o.h, lie ? d : w) / 2, A = lie ? at(.02, .5) : at(.5, .02), B2 = lie ? at(.98, .5) : at(.5, .98), zc = z + r; add('bon', [A[0], A[1], zc], [B2[0], B2[1], zc], r); add('nap', [c[0], c[1], zc + r * .9], [c[0], c[1], zc + r + .08], .22); for (const [s, t] of [[.16, .16], [.84, .16], [.84, .84], [.16, .84]]) { const p = at(s, t); add('chan', p, [p[0], p[1], zc], .03); } return out;
+}
+const FRW = {keo: [.05, .1], cot: [.08, .08], xago: [.05, .05], giang: [.045, .045], chong: [.04, .04], be: [.2, .15]}, FRA = {...FRW, keo: [.04, .06], cot: [.04, .04], giang: [.04, .04], chong: [.03, .03]};      // tiết diện thanh thép và thanh nhôm
+const STEEL = {be: ['Khối bê tông đối trọng', '#8d9298'], keo: ['Kèo', '#b03a2e'], cot: ['Cột', '#b03a2e'], xago: ['Xà gồ', '#14647a'], giang: ['Giằng, thanh đứng, thanh xiên', '#1f4fe0'], chong: ['Thanh chống góc, thanh nối đầu cột', '#59646d']};
 const CABINETS = [['Cabinet-40x60-1F', .4, .6, .2], ['Cabinet-40x60-3P', .4, .6, .25], ['Cabinet-60x80-3P', .6, .8, .25], ['Cabinet-80x100-3P', .8, 1, .3], ['Cabinet-100x120-3P', 1, 1.2, .4], ['Cabinet-120x200-3P', 1.2, 2, .6]];
 const cabinet = (kw, phase) => CABINETS[phase === 1 ? 0 : kw <= 30 ? 1 : kw <= 120 ? 2 : kw <= 250 ? 3 : kw <= 500 ? 4 : 5];
 // Vỏ tủ người dùng chọn được: cỡ tự chọn và mọi cỡ lớn hơn. V.vo giữ mã đã chọn của từng tủ.
@@ -77,7 +98,7 @@ function stringsOf(R) {                 // mỗi tấm mang số chuỗi q.s t�
 // Trụ điện đứng ngoài nhà, gần góc nhà sát công tơ, luôn nằm phía trước mặt tường có công tơ nên dây không cắt qua nhà.
 // Trụ đi theo công tơ. off: đoạn người dùng đã dời, luôn đứng phía ngoài tường có công tơ để dây không xuyên nhà.
 function poleAt(G, meter, off = [0, 0]) {
-  const [x] = G.wall(meter.w, meter.u, 0), right = meter.w === 1 || meter.w !== 3 && x > G.L / 2, a = G.B ? zPole(G, meter) : [right ? G.L + .5 : -.5, meter.w === 2 ? G.W + 1.9 : -1.9]; if (!off[0] && !off[1]) return a;
+  const [x] = G.wall(meter.w, meter.u, 0), right = meter.w === 1 || meter.w !== 3 && x > G.L / 2, a = (G.dat && datPole(G, meter, datOf({dat: G.dat}))) || (G.B ? zPole(G, meter) : [right ? G.L + .5 : -.5, meter.w === 2 ? G.W + 1.9 : -1.9]); if (!off[0] && !off[1]) return a;
   const n = G.N[meter.w], o = G.wall(meter.w, 0, 0), p = [Math.max(-25, Math.min(G.L + 25, a[0] + off[0])), Math.max(-25, Math.min(G.W + 25, a[1] + off[1]))], d = .5 - (p[0] - o[0]) * n[0] - (p[1] - o[1]) * n[1]; return d > 0 ? [p[0] + n[0] * d, p[1] + n[1] * d] : p;
 }
 
@@ -93,19 +114,24 @@ function cornerOf(G, need) {
 // Cả cụm nằm ở tầng trệt và bám theo tủ DB: inverter sát tủ DB, thẳng mép trên; pin lưu trữ đặt dưới nền trệt, ngay dưới inverter.
 // Dời tủ DB thì inverter và pin đi theo, trừ món nào người dùng đã tự kéo riêng.
 function devices(R, V, G) {
+  setVach(null, G); G.truc = V.truc; G.dat = V.dat; const vk = V.vach?.k;
   const fam = `${R.hybrid ? 'Hyb' : 'OnGrid'}-${R.phase === 1 ? '1F' : '3P'}`, code = `Invt-${fam}-${R.kw}kW`, known = CATALOG.inv[fam].includes(R.kw), own = R.inv?.w3, real = own ?? CATALOG.invSize[code], k = Math.min(1.9, .85 + R.kw / 70), sz = real ?? [.42 * k, .52 * k, .22 * k];
-  const c = cabinet(R.ac, R.phase), vo = id => cabList(R.ac, R.phase).find(q => q[0] === V.vo?.[id]) ?? c, cD = vo('db'), cM = vo('main'), cP = vo('prio'), big = false, bw = R.bess?.w3 ?? [.62, .82, .26], bn = R.batt ? Math.min(12, R.bn) : 0, bg = big ? .3 : .12, pos = G.B ? Object.fromEntries(Object.entries(V.pos ?? {}).map(([k, p]) => [k, wallOf(G, p)]).filter(q => q[1])) : V.pos ?? {}, beside = V.tu === 'inv';      // beside: tủ tổng, tủ ưu tiên đặt chung chỗ với inverter
+  const c = cabinet(R.ac, R.phase), vo = id => cabList(R.ac, R.phase).find(q => q[0] === V.vo?.[id]) ?? c, cD = vo('db'), cM = vo('main'), cP = vo('prio'), big = false, bw = R.bess?.w3 ?? [.62, .82, .26], bn = R.batt ? Math.min(12, R.bn) : 0, bg = big ? .3 : .12, beside = !!vk || V.tu === 'inv'; let pos;      // beside: tủ tổng, tủ ưu tiên đặt chung chỗ với inverter
   const fix = q => { const p = pos[q.id]; if (p) Object.assign(q, {w: p.w, u: p.u, z: p.z}); return Object.assign(q, clampDev(q, G)); }, cab = (id, name, o) => fix({id, kind: 'cab', tag: 'tu', name, code: vo(id)[0], known: true, real: true, w3: vo(id).slice(1), ...o});
   const invs = Array.from({length: R.units}, (_, i) => ({id: 'inv' + (i + 1), kind: 'inv', tag: 'inv', name: `Inverter ${R.units > 1 ? i + 1 + ', ' : ''}${R.inv?.name ?? (R.hybrid ? 'hybrid' : 'hòa lưới')} ${VNn(R.kw)} kW`, code, known, real: !!real && !R.inv?.dim0, w3: sz}));
-  const tall = Math.max(cD[2], sz[1]), need = cD[1] + .36 + R.units * (sz[0] + .4) + .1, cabs = beside ? .3 + cM[1] + .3 + (R.batt ? cP[1] + .3 : 0) : 0, [A, B] = cornerOf(G, need + cabs), w = need + cabs < G.len[B] - .8 || G.len[B] >= G.len[A] ? B : A, room = G.len[w] - .3;
+  const tall = Math.max(cD[2], sz[1]), need = cD[1] + .36 + R.units * (sz[0] + .4) + .1, cabs = beside ? .3 + cM[1] + .3 + (R.batt ? cP[1] + .3 : 0) : 0, [A, B] = cornerOf(G, need + cabs), w0 = need + cabs < G.len[B] - .8 || G.len[B] >= G.len[A] ? B : A, room = G.len[w0] - .3;
   // Tủ tổng và tủ ưu tiên ở góc nhà gần điện lưới, cùng tường với cụm inverter nếu đủ chỗ, không thì sang tường trước.
-  const mw = .35 + cM[1] + (R.batt ? cP[1] + .45 : 0), xs = Math.max(G.len[w] * .38, mw + .6), same = !beside && w === B && xs + need <= room + .3, x = beside ? Math.max(cabs + .1, Math.min(Math.max(G.len[w] * .3, cabs + .1), G.len[w] - need - .1)) : same ? xs : Math.max(w === B ? .65 : .3, w === B ? Math.min(G.len[w] * .38, G.len[w] - need - .1) : .3);
-  const zt = Math.min(Math.max(2.05, tall + (bn && bw[1] < 1.2 ? bw[1] + .45 : .6)), G.fh - .45, G.H - .4), db = cab('db', 'Tủ DB Solar', {w, u: x + cD[1] / 2, z: zt - cD[2]});
-  const m = beside ? w : same || w === A ? B : A, dir = beside ? -1 : m === B ? 1 : -1, gap = beside ? .3 : .45, u0 = beside ? db.u - (cD[1] + cM[1]) / 2 - .3 : m === B ? .35 + cM[1] / 2 : G.len[A] - .35 - cM[1] / 2, zm = q => Math.max(.2, 2 - q[2]);
+  const mw = .35 + cM[1] + (R.batt ? cP[1] + .45 : 0), xs = Math.max(G.len[w0] * .38, mw + .6), same = !beside && w0 === B && xs + need <= room + .3, xo = beside ? Math.max(cabs + .1, Math.min(Math.max(G.len[w0] * .3, cabs + .1), G.len[w0] - need - .1)) : same ? xs : Math.max(w0 === B ? .65 : .3, w0 === B ? Math.min(G.len[w0] * .38, G.len[w0] - need - .1) : .3);
+  const zt = Math.min(Math.max(2.05, tall + (bn && bw[1] < 1.2 ? bw[1] + .45 : .6)), G.fh - .45, G.H - .4);
+  // Có vách thì cả cụm, kể cả tủ tổng và tủ ưu tiên, nằm trên vách. Công tơ vẫn ở tường ngoài.
+  const vq = vk ? setVach(V, G, {len: Math.max(cabs + need, bn ? bn * (bw[0] + bg) + .3 : 0) + .1, d: Math.max(sz[2], cD[3], cM[3], cP[3], bn ? bw[2] : 0), z: zt, w: w0, ...(vk === 'hoc' ? {u: xo + (need - cabs) / 2} : {f: w0 === B ? -1 : 1, u: w0 === B ? Math.min(G.len[w0] - .6, Math.max(2.4, G.len[w0] * .3)) : Math.max(.6, G.len[w0] - 2.4)})}) : null, w = vq ? vq.pw : w0, x = vq ? Math.max(.1, Math.min(cabs + .15, vq.len - need)) : xo;
+  pos = G.B || vq || Object.values(V.pos ?? {}).some(p => p.v) ? Object.fromEntries(Object.entries(V.pos ?? {}).map(([k, p]) => [k, wallOf(G, p)]).filter(q => q[1])) : V.pos ?? {}; if (vq && pos.db && pos.db.w !== w) delete pos.db;
+  const db = cab('db', 'Tủ DB Solar', {w, u: x + cD[1] / 2, z: zt - cD[2]});
+  const m = beside ? w : same || w0 === A ? B : A, em = V.dat ? roadWall(G, datOf(V)) : -1, dir = beside ? -1 : m === B ? 1 : -1, gap = beside ? .3 : .45, u0 = beside ? db.u - (cD[1] + cM[1]) / 2 - .3 : m === B ? .35 + cM[1] / 2 : G.len[A] - .35 - cM[1] / 2, zm = q => Math.max(.2, 2 - q[2]);
   // Món chưa kéo tay mà vướng món khác thì tự nhích ngang tới chỗ trống gần nhất.
   const free = (q, busy) => { if (pos[q.id] || !hits(q, busy)) return q; for (let d = .1; d < G.len[q.w]; d += .1) for (const s of [1, -1]) { const t = {...q, u: q.u + s * d}; if (Math.abs(clampDev(t, G).u - t.u) < 1e-6 && !hits({...t, w3: [t.w3[0] + .16, t.w3[1], t.w3[2]]}, busy)) return t; } return q; };
   const main = free(cab('main', 'Tủ tổng', {w: m, u: u0, z: zm(cM)}), [db]), grid = [main]; if (R.batt) grid.push(free(cab('prio', 'Tủ ưu tiên', {w: m, u: u0 + dir * ((cM[1] + cP[1]) / 2 + gap), z: zm(cP)}), [db, main]));
-  grid.push(fix({id: 'meter', kind: 'meter', tag: 'luoi', name: 'Công tơ điện lực', code: '', known: false, real: false, w3: [.24, .36, .14], w: beside || m === B ? A : B, u: beside || m === B ? G.len[A] - .35 : .35, z: 1.64}));
+  grid.push(fix({id: 'meter', kind: 'meter', tag: 'luoi', name: 'Công tơ điện lực', code: '', known: false, real: false, w3: [.24, .36, .14], ...(em >= 0 ? {w: em, u: ((a, b) => Math.abs(wrapS(a - b, G.P)) < Math.abs(wrapS(a - b - G.len[em], G.P)) ? .35 : G.len[em] - .35)(outS(G, main), G.start[em])} : {w: beside || m === B ? A : B, u: beside || m === B ? G.len[A] - .35 : .35}), z: 1.64}));
   // Xếp inverter về một bên tủ DB: bên phải trước, vướng thì bên trái. Hết tường thì lên hàng trên.
   const top = db.z + cD[2], row = s => { const x0 = db.u + s * (cD[1] / 2 + .36), out = []; let x = x0, lv = 0, bad = 0;
     for (const q of invs) { if ((s > 0 ? x + sz[0] > G.len[db.w] - .1 : x - sz[0] < .1) && x !== x0) { x = x0; lv++; } const p = {...q, w: db.w, u: x + s * sz[0] / 2, z: top - sz[1] + lv * (tall + .5)}, f = {...p, ...clampDev(p, G)}; bad += Math.abs(f.u - p.u) + Math.abs(f.z - p.z) > .01 ? 5 : 0; if (hits(f, [db, ...grid])) bad += 10; out.push(f); x += s * (sz[0] + .4); } return {out, bad: bad + lv}; };
@@ -114,18 +140,19 @@ function devices(R, V, G) {
     const bl = bn * (bw[0] + bg) - bg, on = row1.filter(q => q.w === db.w), mid = on.length ? (Math.min(...on.map(q => q.u)) + Math.max(...on.map(q => q.u))) / 2 : db.u, lvl = Math.min(...on.map(q => q.z), 9), z = .1, busy = [...out, ...grid];
     // Chỗ đặt gần cụm nhất mà không vướng gì, chừa 0,2 m phía trên để đi dây.
     const ok = (w, u) => u - bl / 2 > .08 && u + bl / 2 < G.len[w] - .08 && !hits({id: 'bess', w, u, z, w3: [bl + .06, bw[1] + .2]}, busy); let at = null;
-    const nw = G.len.length; for (const w of [0, 1, nw - 1, ...Array.from({length: nw - 3}, (_, i) => i + 2)].map(i => (db.w + i) % nw)) { const c0 = w === db.w ? mid : w === (db.w + 1) % nw ? 0 : G.len[w]; for (let d = 0; d <= G.len[w] && !at; d += .1) for (const s of [1, -1]) if (!at && ok(w, c0 + s * d)) at = [w, c0 + s * d]; if (at) break; }
+    const nw = G.nw, dw = vq ? vq.w : db.w; for (const w of [...(vq ? [vq.pw] : []), ...[0, 1, nw - 1, ...Array.from({length: nw - 3}, (_, i) => i + 2)].map(i => (dw + i) % nw)]) { const c0 = w === db.w ? mid : w === dw ? vq.u : w === (dw + 1) % nw ? 0 : G.len[w]; for (let d = 0; d <= G.len[w] && !at; d += .1) for (const s of [1, -1]) if (!at && ok(w, c0 + s * d)) at = [w, c0 + s * d]; if (at) break; }
     at ??= [db.w, mid]; for (let i = 0; i < bn; i++) out.push(fix({id: 'bess' + (i + 1), kind: 'bess', tag: 'bess', name: `${bn > 1 ? `BESS ${i + 1}, ` : 'Pin lưu trữ '}${R.bess ? R.bess.name + ' ' : ''}${VNn(R.batt / bn)} kWh`, code: '', known: false, real: !!R.bess?.w3 && !R.bess.dim0, w3: bw, w: at[0], u: at[1] - bl / 2 + bw[0] / 2 + i * (bw[0] + bg), z}));
   }
   return [...out, ...grid];
 }
 const VNn = x => x.toLocaleString('vi-VN', {maximumFractionDigits: 1});
-const clampDev = (q, G) => ({u: Math.max(q.w3[0] / 2 + .05, Math.min(G.len[q.w] - q.w3[0] / 2 - .05, q.u)), z: Math.max(.02, Math.min(G.H - q.w3[1] - .05, q.z))});
+const clampDev = (q, G) => ({u: Math.max(q.w3[0] / 2 + .05, Math.min(G.len[q.w] - q.w3[0] / 2 - .05, q.u)), z: Math.max(.02, Math.min((onV(G, q.w) ? G.V.z1 : G.H) - q.w3[1] - .05, q.z))});
 const hits = (q, list) => list.find(o => o.id !== q.id && o.w === q.w && Math.abs(o.u - q.u) < (o.w3[0] + q.w3[0]) / 2 && o.z < q.z + q.w3[1] && q.z < o.z + o.w3[1]);
 
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), pathLen = p => p.slice(1).reduce((t, q, i) => t + dist(p[i], q), 0);
 // Đi quanh tường ở cao độ z, tự chọn chiều ngắn hơn và bẻ đúng góc nhà. rev: đi vòng phía bên kia.
 function around(G, a, b, z, off, rev) {
+  if (inV(G, a) || inV(G, b)) return aroundV(G, a, b, z, off, rev);
   let d = ((b - a) % G.P + G.P) % G.P; if (d > G.P / 2) d -= G.P; if (rev) d += d > 0 ? -G.P : G.P;
   const cs = []; for (const s of G.start) for (const k of [-1, 0, 1]) { const x = s + k * G.P; if (d > 0 ? x > a + 1e-6 && x < a + d - 1e-6 : x < a - 1e-6 && x > a + d + 1e-6) cs.push(x); }
   cs.sort((x, y) => d > 0 ? x - y : y - x);
@@ -269,12 +296,15 @@ function allWires(R, G, D, db, way, o) {
   if (way.dcu) { const L = zoneWires(R, G, D, db, way, o); if (!L.main.onDB) return Object.assign(L.map(({id, ...q}) => ({...q, id: null, roof: {...q.roof, id: undefined}})), {main: L.main}); way = {...way, dcu: L.main.du}; }
   const r = roofWires(R, G, D, db, way, o); return Object.assign([{...r, id: null}], {main: {...r.roof, home: true, Q, P: G.P}});
 }
+// Dây từ mái về tủ DB: tủ trên vách thì nối thêm đoạn trong vách, có hộp gen thì đi trong hộp gen.
+function homeWires(R, G, D, db, way, o) { const L = onV(G, db.w) ? vachWires(R, G, D, db, way, o, allWires) : allWires(R, G, D, db, way, o), k = G.truc?.k; if (k === 'gen') return trucWires(R, G, D, db, {truc: G.truc}, L, o, way);
+  if (k === 'ong' && L.main && L.some(q => q.home || !G.B)) { const r = L.find(q => q.home) ?? L[0], z1 = r.dc?.J?.[1] ?? r.pe?.up?.[1]; if (z1) L.truc = {ong: 1, S: L.main.S, z0: L.main.dz, z1: z1 - .05}; } return L; }
 // Mỗi tuyến: pts là đường chính để ghi nhãn, runs là mọi sợi được vẽ [{p: các điểm, c: màu}].
 // way: những gì người dùng đã dời. z: cao độ máng AC, dcu: chỗ dây DC xuống mái lệch ngang so với tủ DB, dcz: cao độ đoạn ngang, pe: chỗ xuống cọc tiếp địa, turn: máng đi vòng phía bên kia, inn: dây trong cụm võng xuống thêm, bz: dây pin lên xuống, svz và svh: dây nguồn điện lực đoạn thấp và móc treo, rob và rop: riêng phần dây DC và PE trên mái, dọc theo làn và ngang ra mép, px và py: trụ điện lệch khỏi chỗ tự động.
 function routes(R, G, D, way = {}) {
   const by = id => D.find(q => q.id === id), S = q => G.start[q.w] + q.u, top = q => q.z + q.w3[1], out = [], db = by('db'), main = by('main'), prio = by('prio'), meter = by('meter'), inv = D.filter(q => q.kind === 'inv'), bess = D.filter(q => q.kind === 'bess'), O = .06;
   const add = (id, tag, name, code, spec, runs, o = {}) => { const pts = o.pts ?? runs[0].p; out.push({id, tag, name, code, spec, runs, pts, len: o.len ?? pathLen(pts), ...o}); };
-  const sg = inv[0].w === db.w && inv[0].u < db.u ? -1 : 1, h = db.w3[0] / 2 * sg, arc = q => { const d = (((S(q) - S(db)) % G.P) + G.P) % G.P; return Math.min(d, G.P - d); }, near = prio && arc(prio) < arc(main), low0 = Math.max(top(main), prio ? top(prio) : 0), down = db.z - .45 > low0 + .4,
+  const sg = inv[0].w === db.w && inv[0].u < db.u ? -1 : 1, h = db.w3[0] / 2 * sg, arc = q => { if (G.V) return q.w === db.w ? Math.abs(q.u - db.u) : 50 + Math.abs(wrapS(outS(G, q) - outS(G, db), G.P)); const d = (((S(q) - S(db)) % G.P) + G.P) % G.P; return Math.min(d, G.P - d); }, near = prio && arc(prio) < arc(main), low0 = Math.max(top(main), prio ? top(prio) : 0), down = db.z - .45 > low0 + .4,
     X = {pvp: h * .86, pvn: h * .72, gi: h * .52, bi: h * .36, ...(down ? {ct: h * .12, bo: -h * .35, go: -h * .8} : {...(near ? {go: -h * .05, bo: -h * .55} : {bo: -h * .05, go: -h * .55}), ct: -h - .05 * sg})};   // vị trí cổng trên tủ DB
   const ih = q => q.w3[0] / 2 * sg, Y = {pvp: -.82, pvn: -.66, g: -.38, b: -.16, ct: .06, bp: .4, bn: .56, pe: .84};                                      // vị trí cổng dưới đáy inverter
   const inn = Math.max(-.03, Math.min(way.inn ?? 0, Math.max(0, Math.min(db.z, ...inv.map(q => q.z)) - .26)));
@@ -297,15 +327,15 @@ function routes(R, G, D, way = {}) {
     inner('bat', 'bess', 'Dây lực pin lưu trữ, cực dương và âm', bess.flatMap(q => [{p: lay(q, Y.bp, .05, 0), c: 'dc'}, {p: lay(q, Y.bn, .09, .03), c: 'dcn'}])); inner('bms', 'ct', 'Dây truyền thông BMS', [{p: lay(bess[0], Y.ct + .14, -.04, -.03), c: 'ct'}]);
   }
   // Lên mái. Nhà một khối thì một lần. Nhà kết hợp thì từng Zone tự gom dây của mình rồi đi về cùng một tủ DB.
-  const more = [Y.pvp, Y.pvn].map((y, j) => db.w3[1] + pathLen(toDB(inv[0], y, j ? X.pvn : X.pvp, .05))), RW = allWires(R, G, D, db, way, {sg, h, X, more, over: Math.max(top(db), down ? 0 : Math.max(Z.g, Z.b) - .1)}), dcs = RW.filter(q => q.dc), pes = RW.filter(q => q.pe), home = RW.find(q => q.home) ?? RW[0], roofs = G.B ? {roofs: Object.fromEntries(RW.map(q => [q.id, q.roof]))} : {};
+  const more = [Y.pvp, Y.pvn].map((y, j) => db.w3[1] + pathLen(toDB(inv[0], y, j ? X.pvn : X.pvp, .05))), RW = homeWires(R, G, D, db, way, {sg, h, X, more, over: Math.max(top(db), down ? 0 : Math.max(Z.g, Z.b) - .1)}), dcs = RW.filter(q => q.dc), pes = RW.filter(q => q.pe), home = RW.find(q => q.home) ?? RW[0], roofs = G.B ? {roofs: Object.fromEntries(RW.map(q => [q.id, q.roof]))} : {};
   if (dcs.length) { const n = dcs.reduce((t, q) => t + q.dc.n, 0), sum = dcs.reduce((t, q) => t + q.dc.sum, 0), best = dcs.map(q => q.dc.best).sort((a, b) => b.L - a.L)[0];
-    add('dc', 'dc', 'Cáp DC', `Cable-DC-Red${R.dcw.s}mm2, Cable-DC-Black${R.dcw.s}mm2`, `${n} chuỗi × 2 dây × ${R.dcw.s} mm²`, dcs.flatMap(q => q.dc.runs), {pts: best, len: sum / (2 * n), wires: 2 * n, J: (home?.dc ?? dcs[0].dc).J, roof: home?.roof, drop: RW.main, ...roofs}); }
+    add('dc', 'dc', 'Cáp DC', `Cable-DC-Red${R.dcw.s}mm2, Cable-DC-Black${R.dcw.s}mm2`, `${n} chuỗi × 2 dây × ${R.dcw.s} mm²`, dcs.flatMap(q => q.dc.runs), {pts: best, len: sum / (2 * n), wires: 2 * n, J: (home?.dc ?? dcs[0].dc).J, roof: home?.roof, drop: RW.main, truc: RW.truc, ...roofs}); }
   // Tiếp địa: từ tủ DB đi cặp cáp DC lên mái, nối vào từng thanh rail; thiết bị gom về một dây xuống cọc.
   { const runs = pes.flatMap(q => q.pe.runs), W = db.w;
-    const C = [db, ...inv, ...bess], own = C.filter(q => q.w === W), s = G.start[W] + Math.max(.06, Math.min(G.len[W] - .06, way.pe ?? Math.max(...own.map(q => q.u + q.w3[0] / 2)) + .16)), tap = q => q.kind === 'bess' ? top(q) + .04 : Math.max(.02, q.z - .3);
+    const C = [db, ...inv, ...bess], own = C.filter(q => q.w === W), vq = G.V, vs = vq && (vq.k === 'hoc' ? vq.u0 + vq.len + .25 : vq.u - vq.f * .35), s = vq ? G.start[vq.w] + Math.max(.06, Math.min(G.len[vq.w] - .06, way.pe ?? vs)) : G.start[W] + Math.max(.06, Math.min(G.len[W] - .06, way.pe ?? Math.max(...own.map(q => q.u + q.w3[0] / 2)) + .16)), tap = q => q.kind === 'bess' ? top(q) + .04 : Math.max(.02, q.z - .3);
     runs.push({p: [G.at(s, Math.max(...C.map(tap)), O), G.at(s, -.1, O)], c: 'pe'});
     for (const q of C) { const x = S(q) + (q === db ? h * .95 : q.kind === 'inv' ? Y.pe * ih(q) : q.w3[0] * .42 * sg), z = tap(q); runs.push({p: [G.at(x, q.kind === 'bess' ? top(q) : q.z, O), ...around(G, x, s, z, O)], c: 'pe'}); }
-    add('pe', 'pe', 'Dây tiếp địa', '', 'đi cặp cáp DC lên khung rail, thiết bị về cọc tiếp địa', runs, {up: (home?.pe ?? pes[0]?.pe)?.up, rod: s - G.start[W], roof: home?.roof, drop: RW.main, ...roofs}); }
+    add('pe', 'pe', 'Dây tiếp địa', '', 'đi cặp cáp DC lên khung rail, thiết bị về cọc tiếp địa', runs, {up: (home?.pe ?? pes[0]?.pe)?.up, rod: s - G.start[vq ? vq.w : W], roof: home?.roof, drop: RW.main, ...roofs}); }
   // Phía điện lực: trụ điện, dây tới tường có công tơ, thả thẳng xuống công tơ rồi vào tủ tổng.
   if (meter) { const bot = Math.min(main.z, meter.z), z0 = Math.max(.1, bot - .16), z = Math.max(.08, Math.min(Math.max(z0, bot - .06), z0 + (way.svz ?? 0))), a = S(main), b = S(meter), u0 = Math.min(G.H - .25, Math.max(3.1, top(meter) + .4)), up = way.svh ? Math.max(Math.min(u0, top(meter) + .25), Math.min(G.H - .12, u0 + way.svh)) : u0, p0 = poleAt(G, meter), [px, py] = poleAt(G, meter, [way.px ?? 0, way.py ?? 0]), A = [px, py, 5.96], B = G.at(b, up, .13), n = 10;
     const air = Array.from({length: n + 1}, (_, i) => { const t = i / n; return A.map((q, k) => q + (B[k] - q) * t - (k === 2 ? 4 * .22 * t * (1 - t) : 0)); });
@@ -376,4 +406,4 @@ function movePanels(R, V) {
     if (b) for (const i of ids) { l[i].u += b[0]; l[i].v += b[1]; } }
   if (moved.size && bad()) R.layout = old; return R;
 }
-if (typeof module !== 'undefined') module.exports = {LEG, rackSize, CABINETS, cabList, roofWires, zoneWires, WALLS, CATALOG, geom, frameOf, stringsOf, poleAt, devices, routes, measure, around, clampDev, hits, panelOK, groupOK, groupSnap, mates, dragPV, movePanels, panelSig, pvKey, pathLen, wayStart, wayMove, wayRoof, wayHouse, wayStep, HOUSEK, wayKeys, WAYS};
+if (typeof module !== 'undefined') module.exports = {dist, obsShape, FRA, FRW, lenOf, frameKg, BLOCK, LEG, rackSize, CABINETS, cabList, roofWires, zoneWires, WALLS, CATALOG, geom, frameOf, stringsOf, poleAt, devices, routes, measure, around, clampDev, hits, panelOK, groupOK, groupSnap, mates, dragPV, movePanels, panelSig, pvKey, pathLen, wayStart, wayMove, wayRoof, wayHouse, wayStep, HOUSEK, wayKeys, WAYS};
