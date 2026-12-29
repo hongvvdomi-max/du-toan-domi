@@ -224,3 +224,4 @@ body:has(#s-thiet-ke:not([hidden])) .wrap{max-width:1720px}
 @media(max-width:600px){.ng3{gap:10px}.ng3 label{gap:6px;font-size:12.5px}}
 .v3-sun{color-scheme:light}
 @media(max-width:760px){.v3f.full .v3-stage:has(.v3-sun:not([hidden])){height:auto}.v3f.full:has(.v3-sun:not([hidden])) .v3-side{max-height:20vh}}
+.books{margin-bottom:10px}.books button{min-height:42px;font-size:14.5px}

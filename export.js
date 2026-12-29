@@ -1,4 +1,4 @@
-// Xuất file: bản vẽ PDF khổ A3, dự toán Excel, và một PDF gộp cho Domi Note. Thư viện chỉ tải khi bấm nút.
+// Xuất file: bốn bộ PDF khổ A3 (thiết kế cơ sở, báo giá, quy trình thi công, thủ tục đăng ký) và dự toán Excel. Thư viện chỉ tải khi bấm nút.
 'use strict';
 const once = {}, need = src => once[src] ??= loadScript(src).catch(e => { delete once[src]; throw e; });
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -20,27 +20,27 @@ async function saveFile(filename, data) {
 // ---------- PDF ----------
 // Chữ có viền trắng tách làm hai lớp, vì PDF không có thứ tự tô viền trước. Độ đậm 600 dùng phông đậm.
 const forPDF = s => s.normalize('NFC').replace(/<text ([^>]*?) stroke="#fff" stroke-width="4" paint-order="stroke"([^>]*)>([^<]*)<\/text>/g, (m, a, b, t) => `<text ${a.replace(/fill="[^"]*"/, 'fill="#ffffff"')} stroke="#ffffff" stroke-width="4" stroke-linejoin="round"${b}>${t}</text><text ${a}${b}>${t}</text>`).replace(/font-weight="[67]00"/g, 'font-weight="bold"').replace('<svg ', '<svg font-family="BeVN" ');
-async function makePDF(R, info, color, yaw, view, withQuote) {
+async function makePDF(R, info, color, yaw, view, book = 'pdf') {
   await Promise.all([need('jspdf.min.js'), need('fonts.js')]); await need('svg2pdf.min.js');
   const doc = new jspdf.jsPDF({orientation: 'landscape', unit: 'pt', format: [1190, 842], compress: true, putOnlyUsedFonts: true}), logo = await logoPNG();
   for (const k of ['normal', 'bold']) { doc.addFileToVFS(k + '.ttf', FONTS[k]); doc.addFont(k + '.ttf', 'BeVN', k); }
   // Tự tính vị trí chữ canh giữa, canh phải bằng đúng phông trong file PDF. Để thư viện đo thì chữ lệch vài điểm.
   const anchor = t => t.replace(/<text ([^>]*)>([^<]*)<\/text>/g, (m, a, str) => { const k = a.match(/text-anchor="(middle|end)"/)?.[1]; if (!k) return m; doc.setFont('BeVN', /font-weight="bold"/.test(a) ? 'bold' : 'normal'); doc.setFontSize(+a.match(/font-size="([\d.]+)"/)[1]); const w = doc.getTextWidth(str.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')), x = +(a.match(/(?:^|\s)x="([-\d.]+)"/)?.[1] ?? 0) - (k === 'end' ? w : w / 2); return `<text x="${x.toFixed(2)}" ${a.replace(/(^|\s)x="[-\d.]+"/, ' ').replace(/text-anchor="\w+"/, '')}>${str}</text>`; });
   doc.setProperties({title: `${info.name || 'Hệ điện mặt trời mái nhà'} - Domi Solar`, author: 'DOMI Solar', subject: `${VN(R.kwp, 2)} kWp`});
-  const pages = pagesOf(R, withQuote);
+  const pages = pagesOf(R, book);
   for (let i = 0; i < pages.length; i++) {
     if (i) doc.addPage([1190, 842], 'landscape');
-    const box = document.createElement('div'); box.innerHTML = anchor(forPDF(sheet(R, pages[i][0], {...info, logo, col: color, yaw, pics: view ? takeShots(view, pages[i][0], R, 2.3) : {}, no: i + 1, total: pages.length})));
+    const box = document.createElement('div'); box.innerHTML = anchor(forPDF(sheet(R, pages[i][0], {...info, logo, col: color, yaw, pics: view ? takeShots(view, pages[i][0], R, 2.3, info) : {}, no: i + 1, total: pages.length})));
     box.style.cssText = 'position:absolute;left:-9999px;top:0;width:1190px'; document.body.append(box);
     try { await doc.svg(box.firstElementChild, {x: 0, y: 0, width: 1190, height: 842}); } finally { box.remove(); }
   }
-  return {name: fileName(withQuote ? 'Domi-Note' : 'Ban-ve', R, 'pdf'), blob: doc.output('blob')};
+  return {name: fileName(BOOKS[book][1], R, 'pdf'), blob: doc.output('blob')};
 }
 
 // ---------- Excel ----------
 // Theo đúng mẫu báo giá của Domi: Hiệu quả, Tổng hợp, Khối lượng, thêm trang Dòng tiền. Công thức sống.
 // inside: bản nội bộ có thêm hai cột Hệ số và Giá net. Bản gửi khách không có hai cột đó và không có tên nơi bán.
-const GROUPS = [['Thiết bị chính', ['panel', 'inv', 'bess']], ['Khung thép, rail và phụ kiện liên kết', ['frame']], ['Ống luồn dây, máng cáp và phụ kiện', ['tube']], ['Dây DC và dây pin lưu trữ', ['dc']], ['Dây AC và tín hiệu', ['ac']], ['Tủ điện và đo đếm', ['db']], ['Tiếp địa và liên kết khung', ['pe']], ['Nhân công, vận chuyển và giá đỡ thiết bị', ['work', 'ship', 'stand', 'other']]];
+const GROUPS = [['Thiết bị chính', ['panel', 'inv', 'bess']], ['Khung thép, rail và phụ kiện liên kết', ['frame']], ['Thang leo và lối đi rửa pin', ['safe']], ['Ống luồn dây, máng cáp và phụ kiện', ['tube']], ['Dây DC và dây pin lưu trữ', ['dc']], ['Dây AC và tín hiệu', ['ac']], ['Tủ điện và đo đếm', ['db']], ['Tiếp địa và liên kết khung', ['pe']], ['Nhân công, vận chuyển và giá đỡ thiết bị', ['work', 'ship', 'stand', 'other']]];
 async function makeXLSX(R, info, N, inside) {
   await Promise.all([need('exceljs.min.js'), need('excel-img.js')]); const wb = new ExcelJS.Workbook(); wb.creator = 'DOMI Solar'; wb.created = new Date(); wb.calcProperties.fullCalcOnLoad = true;
   const TNR = 'Times New Roman', ink = 'FF101010', navy = 'FF001F5F', red = 'FFB00000', cyan = 'FFB7DEE8', pale = 'FFDAEDF3', grey = 'FFE2E2E2', yel = 'FFFFF2BF', num0 = '#,##0', dong = '#,##0;[Red]\\(#,##0\\);0', thin = {style: 'thin', color: {argb: 'FF505050'}}, edge = {top: thin, left: thin, bottom: thin, right: thin};
@@ -52,7 +52,7 @@ async function makeXLSX(R, info, N, inside) {
   const pics = {}, pic = (w, k, tl, W, H) => { const [extension, a, b, data] = XIMG[k], id = pics[k] ??= wb.addImage({base64: data, extension}), s = Math.min((W - 12) / a, (H - 10) / b); w.addImage(id, {tl: {nativeCol: tl[0], nativeColOff: Math.round((W - a * s) / 2 * 9525), nativeRow: tl[1], nativeRowOff: Math.round((H - b * s) / 2 * 9525)}, ext: {width: Math.round(a * s), height: Math.round(b * s)}, editAs: 'oneCell'}); };
 
   // ----- Khối lượng -----
-  const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'], last = inside ? 'K' : 'I', at = {}, rowOf = {}, own = Object.fromEntries(R.quote.filter(q => q.own).map(q => [q.id, q])), jobs = [], name = txt(info.name || 'HỆ ĐIỆN MẶT TRỜI MÁI NHÀ'); let r = 3, no = 0, g = 0;
+  const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'], last = inside ? 'K' : 'I', at = {}, rowOf = {}, own = Object.fromEntries(R.quote.filter(q => q.own).map(q => [q.id, q])), jobs = [], name = txt(info.name || 'HỆ ĐIỆN MẶT TRỜI MÁI NHÀ'); let r = 3, no = 0, g = 0;
   line(B, 1, last, `KHỐI LƯỢNG VẬT TƯ   –   ${name.toUpperCase()}`, {b: 1, z: 15, H: 30});
   ['STT', 'NỘI DUNG', 'ĐƠN VỊ', 'SỐ LƯỢNG', 'ĐƠN GIÁ', 'THÀNH TIỀN', 'VAT', 'THANH TOÁN', 'GHI CHÚ', 'HỆ SỐ', 'GIÁ NET (đ)'].slice(0, inside ? 11 : 9).forEach((t, i) => set(B, B.getCell(2, i + 1).address, t, {b: 1, fill: grey, h: 'center', e: 1})); B.getRow(2).height = 30;
   for (const [title, ids] of GROUPS) { const L = ids.flatMap(id => { const l = R.items.filter(i => i.g === id), q = own[id]; if (q && l.length === 1) return [{...l[0], price: q.price, j: +(q.price / l[0].k).toFixed(6)}]; if (q) return [...l, {g: id, id: 'own_' + id, name: 'Điều chỉnh theo giá đã thống nhất', unit: 'gói', qty: 1, price: q.price - q.base, note: ''}]; return l; }); if (!L.length) continue;

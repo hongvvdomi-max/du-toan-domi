@@ -32,7 +32,14 @@ Phần mềm nội bộ tính hệ điện mặt trời mái nhà: dự toán, h
    - Nút **Đo**: bấm hai điểm để đo, số đo bằng mm, đổi sang m được. Con trỏ bắt dính vào góc mái, góc tấm pin, góc tủ.
    - Bố trí tự động theo số tấm, công suất hoặc tối đa mặt bằng, chọn nhà cần lắp, xem trước rồi mới xác nhận. Nhóm chứa chuỗi, tấm lẻ và inverter.
    - Tab Đối tượng liệt kê mọi đối tượng có ID và cho biết từng dòng khối lượng lấy từ đâu.
-4. **Xuất file**: bản vẽ PDF, Excel gửi khách, Excel nội bộ có hệ số và danh mục đối tượng, PDF gộp cho Domi Note, model SketchUp (file Ruby), skill dựng model cho AI.
+   - **Thang leo sắt và lối đi rửa pin**: chèn ở mục Vật cản trên mái, nhóm Thang và lối đi. Thang tự bám tường hoặc khung, kéo hai đầu để đổi dài. Lối đi tự nằm song song mặt tấm pin, tránh chỗ sát mép mái. Khối lượng vào vật tư và báo giá.
+   - Chiều dài dây mặc định đo trên mô hình, cộng 10% khi tính khối lượng. Gõ chiều dài vào ô thì theo số đã gõ.
+4. **Xuất file**, mỗi bộ PDF khổ A3 là một file riêng, xem trước ở nút **Bản vẽ**:
+   - **Thiết kế cơ sở**: dùng khi gặp khách lần đầu, không có giá. Phối cảnh nhiều góc, bốn mặt nhà, nắng và bóng bốn thời điểm, mặt bằng, chuỗi, sơ đồ, mặt cắt, đường dây, tiếp địa, khung, chi tiết lắp, thông số, vật tư chính.
+   - **Báo giá**.
+   - **Quy trình thi công**: tiến độ, an toàn, các bước theo đúng loại mái, bảng tính dây, phiếu đo kiểm, nghiệm thu và bảo trì.
+   - **Thủ tục đăng ký**: công trình thuộc diện nào, trình tự từng diện, bán điện dư, hồ sơ và người phụ trách. Theo Nghị định 58/2025 và 243/2026, xem lại khi có văn bản mới.
+   - Excel gửi khách, Excel nội bộ có hệ số và danh mục đối tượng, model SketchUp (file Ruby), skill dựng model cho AI.
 
 ## Giá net và hệ số
 
@@ -59,7 +66,9 @@ Mọi thay đổi tự lưu vào danh sách trong trình duyệt. Bản nội b�
 | `model.js` | Hình học nhà, khung thép, vị trí thiết bị, đường dây |
 | `doi-tuong.js` | Đối tượng có ID, nhóm tấm pin, chuỗi, bố trí tự động, nguồn khối lượng |
 | `view3d.js` | Mô hình 3D và kéo thả |
-| `draw.js` | Các trang bản vẽ |
+| `thang.js` | Thang leo sắt, lối đi rửa pin: vị trí tự bắt, kéo dài, khối lượng |
+| `draw.js` | Các trang bản vẽ, danh sách trang của bốn bộ tài liệu |
+| `tai-lieu.js` | Trang của Quy trình thi công và Thủ tục đăng ký |
 | `export.js` | Xuất PDF và Excel |
 | `ban-do.js` | Bản đồ, ảnh vệ tinh, vẽ và kéo mái |
 | `cong-trinh.js` | Danh sách công trình, Google Sheet chung |

@@ -117,7 +117,7 @@
         <div class="v3-side"><div id="m-msg" role="status"></div><div id="m-sel" class="selbox" aria-live="polite"></div></div>
       </div>
       <div id="objs" hidden></div>
-      <div id="paper" hidden><div class="pager" id="pager"></div><div class="sheet" id="sheet"></div></div>
+      <div id="paper" hidden><div class="seg books" id="books" role="group" aria-label="Bộ tài liệu"></div><div class="pager" id="pager"></div><div class="sheet" id="sheet"></div></div>
       <p class="note bad" id="no-roof" hidden>Mái chưa đặt được tấm nào. Kiểm tra lại diện tích, chiều dài mái và khoảng chừa mép.</p>
     </div>
   </div>
@@ -127,9 +127,9 @@
 <dialog id="norm" class="dlg"><form method="dialog" id="norm-f"></form></dialog>
 <dialog id="newj" class="dlg"><form method="dialog" id="newj-f"></form></dialog>
 <input type="file" id="file-in" accept=".json,.xlsx" hidden><input type="file" id="img-in" accept="image/*" hidden>
-<div id="mini"><div class="wrap"><div class="mn" id="mini-n"></div><button type="button" class="ghost" id="job-save">Lưu công trình</button><div class="pop"><button type="button" class="cta" id="out-btn" aria-expanded="false" aria-controls="out-list">Xuất file</button><div class="menu" id="out-list" hidden><button type="button" data-out="pdf">Bản vẽ PDF</button><button type="button" data-out="xlsx">Excel gửi khách</button><button type="button" data-out="goc">Excel nội bộ, có hệ số<small>Có giá net, không gửi khách</small></button><button type="button" data-out="dau">Phiếu đầu bài Excel<small>Sửa tay rồi nạp lại được</small></button><button type="button" data-out="note">PDF gộp cho Domi Note<small>Mở trong Domi Note, mục Downloads</small></button><button type="button" data-out="skp">Model SketchUp<small>File Ruby, có scene cho LayOut</small></button><button type="button" data-out="skill">Skill dựng model cho AI<small>Nạp vào Claude một lần rồi dùng mãi</small></button></div></div></div></div>
+<div id="mini"><div class="wrap"><div class="mn" id="mini-n"></div><button type="button" class="ghost" id="job-save">Lưu công trình</button><div class="pop"><button type="button" class="cta" id="out-btn" aria-expanded="false" aria-controls="out-list">Xuất file</button><div class="menu" id="out-list" hidden><button type="button" data-out="pdf">Thiết kế cơ sở PDF<small>Gặp khách lần đầu, không có giá</small></button><button type="button" data-out="bao">Báo giá PDF</button><button type="button" data-out="tc">Quy trình thi công PDF</button><button type="button" data-out="tt">Thủ tục đăng ký PDF</button><button type="button" data-out="xlsx">Excel gửi khách</button><button type="button" data-out="goc">Excel nội bộ, có hệ số<small>Có giá net, không gửi khách</small></button><button type="button" data-out="dau">Phiếu đầu bài Excel<small>Sửa tay rồi nạp lại được</small></button><button type="button" data-out="skp">Model SketchUp<small>File Ruby, có scene cho LayOut</small></button><button type="button" data-out="skill">Skill dựng model cho AI<small>Nạp vào Claude một lần rồi dùng mãi</small></button></div></div></div></div>
 <p id="out-msg" role="status" hidden></p>
 <div id="tip" hidden></div><div id="ctx" class="ctx" role="menu" aria-label="Việc với phần đang chọn" hidden></div>
-<script src="dien.js"></script><script src="calc.js"></script><script src="nha.js"></script><script src="vach.js"></script><script src="nang.js"></script>
-<script src="gia-net.js"></script><script src="draw.js"></script><script src="model.js"></script><script src="doi-tuong.js"></script><script src="ban-do.js"></script><script src="view3d.js"></script><script src="sketchup.js"></script><script src="export.js"></script><script src="cong-trinh.js"></script><script src="dau-bai.js"></script><script src="app.js"></script>
+<script src="dien.js"></script><script src="calc.js"></script><script src="nha.js"></script><script src="thang.js"></script><script src="vach.js"></script><script src="nang.js"></script>
+<script src="gia-net.js"></script><script src="draw.js"></script><script src="tai-lieu.js"></script><script src="model.js"></script><script src="doi-tuong.js"></script><script src="ban-do.js"></script><script src="view3d.js"></script><script src="sketchup.js"></script><script src="export.js"></script><script src="cong-trinh.js"></script><script src="dau-bai.js"></script><script src="app.js"></script>
 </body></html>

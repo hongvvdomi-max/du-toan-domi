@@ -345,6 +345,8 @@ function routes(R, G, D, way = {}) {
   return out;
 }
 // Chiều dài đo trên mô hình, làm tròn lên nửa mét. Cáp DC lấy trung bình mọi dây, tính từ đầu chuỗi tới inverter.
+// Chiều dài dây luôn đo trên mô hình. Chỉ khi người dùng tự gõ chiều dài thì theo số đã gõ.
+const useV = (V, D) => V?.use ?? !['dPV', 'dGrid', 'dBack', 'dCT'].some(k => D?.[k] != null);
 function measure(R, V) {
   const G = geom(R), T = routes(R, G, devices(R, V, G), V.way), up5 = x => Math.max(.5, Math.ceil(x * 2 - 1e-6) / 2), L = id => T.find(t => t.id === id)?.len;
   // Dây liên kết khung: đoạn từ tủ DB lên mái và trục nối các hàng rail, không gồm dây thiết bị.

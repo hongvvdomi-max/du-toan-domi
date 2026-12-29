@@ -3,7 +3,7 @@
 // Hoặc: node tao_model.js --model model.json thu-muc-ra     (chỉ ghép lại .rb từ model.json đã sửa)
 'use strict';
 const fs = require('fs'), path = require('path'), here = __dirname, src = f => fs.existsSync(path.join(here, f)) ? path.join(here, f) : path.join(here, '../../..', f);
-for (const f of ['dien.js', 'calc.js', 'nha.js', 'vach.js', 'model.js', 'sketchup.js']) Object.assign(globalThis, require(src(f)));
+for (const f of ['dien.js', 'calc.js', 'nha.js', 'thang.js', 'vach.js', 'model.js', 'sketchup.js']) Object.assign(globalThis, require(src(f)));
 const args = process.argv.slice(2), only = args[0] === '--model'; if (only) args.shift(); const [file, dir = '.'] = args; if (!file) { console.log('Thiếu file đầu bài. Xem assets/dau-bai-mau.json'); process.exit(1); }
 const read = f => JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')), builder = fs.readFileSync(path.join(here, 'domi_model.rb'), 'utf8'); let M;
 if (only) M = read(file);
