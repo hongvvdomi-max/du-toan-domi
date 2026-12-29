@@ -2,6 +2,7 @@
 // Zone nằm trên mặt đất phải kề nhau, hoặc chồng lên mái bằng của Zone khác. Zone 0 là cả căn nhà, không cần khai.
 // Chỉ có số, không vẽ. zs = [{id, name, roofT, len dọc nóc, w sâu, faces, floors, floorH, pitch, leg, tilt, ra, rb, max, x, y góc trái trước, r số lần xoay 90 độ, on Zone đỡ bên dưới}]
 'use strict';
+const HUONG0 = 'D';      // chưa khai hướng thì coi mặt trước nhìn hướng Đông
 const ZF = 4, ZSUN = {N: 180, DN: 135, D: 90, DB: 45, B: 0, TB: 315, T: 270, TN: 225}, z2 = x => +(+x).toFixed(2);     // ZF: mỗi Zone giữ sẵn 4 số mặt mái
 const zFaces = z => flatRoof(z.roofT) ? 1 : z.faces === 1 ? 1 : 2, zPitch = z => z.roofT === 'bt' ? 0 : z.pitch ?? ROOFS[z.roofT].pitch, zTilt = z => z.roofT === 'bt' ? tiltOf(z.tilt) : zPitch(z), zSlope = z => z.w / zFaces(z) / Math.cos(zPitch(z) * Math.PI / 180);
 const zBox = z => ({x: z.x ?? 0, y: z.y ?? 0, w: z.r % 2 ? z.w : z.len, d: z.r % 2 ? z.len : z.w});
@@ -64,7 +65,7 @@ function zPut(zs, id, o) {
 // Danh sách mặt mái của cả nhà. Số mặt = thứ tự Zone × 4 + mặt trong Zone, nên thêm bớt mặt không làm lẫn sang Zone khác.
 // sun: độ hứng nắng tương đối theo hướng và độ dốc ở vĩ độ Việt Nam, chỉ dùng để xếp thứ tự mặt nào lắp trước.
 function zRoofs(o) {
-  const F = [], az0 = ZSUN[o.huong ?? 'N'] ?? 180;
+  const F = [], az0 = ZSUN[o.huong ?? HUONG0] ?? 90;
   o.zs.forEach((z, b) => { const n = zFaces(z), s = zSlope(z), pt = zTilt(z), t = pt * Math.PI / 180, f = {...fitFace(z.len, s, o.panel, z.roofT, o.dir, o.edge, frOf(z)), rail: o.rail}, cut = o.zs.filter(q => q.on === z.id).map(q => { const B = zBox(q), [p, r] = [zIn(z, B.x, B.y), zIn(z, B.x + B.w, B.y + B.d)]; return {f: b * ZF, u: Math.min(p[0], r[0]), v: Math.min(p[1], r[1]), w: Math.abs(p[0] - r[0]), d: Math.abs(p[1] - r[1]), h: 3, n: q.name, cut: q.id}; });
     for (let i = 0; i < ZF; i++) { const az = ((az0 - 90 * ((i ? 2 : 0) + (z.r || 0))) % 360 + 360) % 360; F.push({...(z.fr && {fr: z.fr}), k: b * ZF + i, b, i, id: z.id, zone: z.name, len: z.len, s, f, roofT: z.roofT, edge: o.edge, dead: i >= n, two: n === 2, cut, az, pt, sun: Math.cos(t) - .3 * Math.sin(t) * Math.cos(az * Math.PI / 180), max: z.max || Infinity}); } });
   return F;
