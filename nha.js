@@ -1,9 +1,9 @@
 // Nhà kết hợp: nhà ghép từ nhiều Zone. Mỗi Zone là một khối chữ nhật có đúng một mái: tôn, ngói, bằng hoặc khung thép.
 // Zone nằm trên mặt đất phải kề nhau, hoặc chồng lên mái bằng của Zone khác. Zone 0 là cả căn nhà, không cần khai.
-// Chỉ có số, không vẽ. zs = [{id, name, roofT, len dọc nóc, w sâu, faces, floors, floorH, pitch, max, x, y góc trái trước, r số lần xoay 90 độ, on Zone đỡ bên dưới}]
+// Chỉ có số, không vẽ. zs = [{id, name, roofT, len dọc nóc, w sâu, faces, floors, floorH, pitch, leg, tilt, ra, rb, max, x, y góc trái trước, r số lần xoay 90 độ, on Zone đỡ bên dưới}]
 'use strict';
 const ZF = 4, ZSUN = {N: 180, DN: 135, D: 90, DB: 45, B: 0, TB: 315, T: 270, TN: 225}, z2 = x => +(+x).toFixed(2);     // ZF: mỗi Zone giữ sẵn 4 số mặt mái
-const zFaces = z => flatRoof(z.roofT) ? 1 : z.faces === 1 ? 1 : 2, zPitch = z => z.roofT === 'bt' ? 0 : z.pitch ?? ROOFS[z.roofT].pitch, zSlope = z => z.w / zFaces(z) / Math.cos(zPitch(z) * Math.PI / 180);
+const zFaces = z => flatRoof(z.roofT) ? 1 : z.faces === 1 ? 1 : 2, zPitch = z => z.roofT === 'bt' ? 0 : z.pitch ?? ROOFS[z.roofT].pitch, zTilt = z => z.roofT === 'bt' ? tiltOf(z.tilt) : zPitch(z), zSlope = z => z.w / zFaces(z) / Math.cos(zPitch(z) * Math.PI / 180);
 const zBox = z => ({x: z.x ?? 0, y: z.y ?? 0, w: z.r % 2 ? z.w : z.len, d: z.r % 2 ? z.len : z.w});
 // Đổi điểm trong khối (a dọc nóc, b vào trong) ra tọa độ nhà, và ngược lại. r = 1 là xoay ngược chiều kim đồng hồ khi nhìn từ trên.
 const zOut = (z, a, b) => { const X = z.x ?? 0, Y = z.y ?? 0; return [[X + a, Y + b], [X + z.w - b, Y + a], [X + z.len - a, Y + z.w - b], [X + b, Y + z.len - a]][z.r || 0]; };
@@ -65,7 +65,7 @@ function zPut(zs, id, o) {
 // sun: độ hứng nắng tương đối theo hướng và độ dốc ở vĩ độ Việt Nam, chỉ dùng để xếp thứ tự mặt nào lắp trước.
 function zRoofs(o) {
   const F = [], az0 = ZSUN[o.huong ?? 'N'] ?? 180;
-  o.zs.forEach((z, b) => { const n = zFaces(z), s = zSlope(z), pt = zPitch(z), t = pt * Math.PI / 180, f = {...fitFace(z.len, s, o.panel, z.roofT, o.dir, o.edge), rail: o.rail}, cut = o.zs.filter(q => q.on === z.id).map(q => { const B = zBox(q), [p, r] = [zIn(z, B.x, B.y), zIn(z, B.x + B.w, B.y + B.d)]; return {f: b * ZF, u: Math.min(p[0], r[0]), v: Math.min(p[1], r[1]), w: Math.abs(p[0] - r[0]), d: Math.abs(p[1] - r[1]), h: 3, n: q.name, cut: q.id}; });
+  o.zs.forEach((z, b) => { const n = zFaces(z), s = zSlope(z), pt = zTilt(z), t = pt * Math.PI / 180, f = {...fitFace(z.len, s, o.panel, z.roofT, o.dir, o.edge, frOf(z)), rail: o.rail}, cut = o.zs.filter(q => q.on === z.id).map(q => { const B = zBox(q), [p, r] = [zIn(z, B.x, B.y), zIn(z, B.x + B.w, B.y + B.d)]; return {f: b * ZF, u: Math.min(p[0], r[0]), v: Math.min(p[1], r[1]), w: Math.abs(p[0] - r[0]), d: Math.abs(p[1] - r[1]), h: 3, n: q.name, cut: q.id}; });
     for (let i = 0; i < ZF; i++) { const az = ((az0 - 90 * ((i ? 2 : 0) + (z.r || 0))) % 360 + 360) % 360; F.push({k: b * ZF + i, b, i, id: z.id, zone: z.name, len: z.len, s, f, roofT: z.roofT, edge: o.edge, dead: i >= n, two: n === 2, cut, az, pt, sun: Math.cos(t) - .3 * Math.sin(t) * Math.cos(az * Math.PI / 180), max: z.max || Infinity}); } });
   return F;
 }
@@ -83,7 +83,7 @@ function zShare(F, caps, n, per) {
 // Mỗi Zone có hình học riêng (B[i].G, tính như nhà một mái), rồi đặt vào chỗ của nó. Tường ngoài của các Zone mặt đất nối thành một vòng,
 // thiết bị và máng cáp bám theo vòng này nên đi qua chỗ nối hai Zone như trên một bức tường liền.
 function zGeom(R) {
-  const zs = R.zs, B = zs.map((z, i) => { const L = {...R, F: undefined, zs: undefined, roofT: z.roofT, len: z.len, s: R.F[i * ZF].s, faces: zFaces(z), f: R.F[i * ZF].f, floors: Math.max(1, Math.min(8, z.floors || 1)), floorH: z.floorH ?? R.floorH, pitch: zPitch(z), leg: R.leg, layout: (R.layout ?? []).slice(i * ZF, i * ZF + zFaces(z)), obs: (R.obs ?? []).filter(o => Math.floor((o.f || 0) / ZF) === i).map(o => ({...o, f: (o.f || 0) % ZF})), id: z.id}; return {i, z, R: L, G: geom(L), z0: 0}; });
+  const zs = R.zs, B = zs.map((z, i) => { const L = {...R, F: undefined, zs: undefined, roofT: z.roofT, len: z.len, s: R.F[i * ZF].s, faces: zFaces(z), f: R.F[i * ZF].f, floors: Math.max(1, Math.min(8, z.floors || 1)), floorH: z.floorH ?? R.floorH, pitch: zPitch(z), leg: z.roofT === 'khung' ? legOf('khung', z.leg ?? R.leg) : R.leg, layout: (R.layout ?? []).slice(i * ZF, i * ZF + zFaces(z)), obs: (R.obs ?? []).filter(o => Math.floor((o.f || 0) / ZF) === i).map(o => ({...o, f: (o.f || 0) % ZF})), id: z.id}; return {i, z, R: L, G: geom(L), z0: 0}; });
   for (const b of B) { const h = b.z.on && B.find(q => q.z.id === b.z.on); if (h) { b.host = h; b.z0 = h.G.H; } b.H = b.z0 + b.G.H; b.put = p => [...zOut(b.z, p[0], p[1]), p[2] + b.z0]; b.rot = w => (w + (b.z.r || 0)) % 4; }
   const ground = B.filter(b => !b.host), boxes = ground.map(b => zBox(b.z)), N4 = [[0, -1], [1, 0], [0, 1], [-1, 0]];
   // Cạnh ngoài: bỏ đoạn tường bị Zone khác áp sát.
@@ -99,7 +99,8 @@ function zGeom(R) {
   // Góc lồi: từ tường i rẽ sang tường i + 1 quanh góc nhà.
   const convex = i => { const a = N[i], b = N[(i + 1) % n]; return a[0] * b[1] - a[1] * b[0] > .5; }, side = i => N4.findIndex(v => v[0] === N[i][0] && v[1] === N[i][1]);
   const roof = (f, u, v, h) => { const b = B[Math.floor(f / ZF)]; return b.put(b.G.roof(f % ZF, u, v, h)); };
-  return {L: Lx, W: Wy, H, fh: Math.min(...ground.map(b => b.G.fh)), top: Math.max(...B.map(b => b.z0 + b.G.top)), len, start, P, N, roof, wall, at, B, walls: W, convex, side, flat: false, ph: 0, leg: 0,
+  const pl = (f, u, v, L) => { const b = B[Math.floor(f / ZF)], q = b.G.pl(f % ZF, u, v, L); return (a, c, h) => b.put(q(a, c, h)); };
+  return {pl, re: () => B.forEach(b => b.G.re()), L: Lx, W: Wy, H, fh: Math.min(...ground.map(b => b.G.fh)), top: Math.max(...B.map(b => b.z0 + b.G.top)), len, start, P, N, roof, wall, at, B, walls: W, convex, side, flat: false, ph: 0, leg: 0,
     name: i => `${W[i].b.z.name}, ${WALLS[side(i)].toLowerCase()}`, seat: i => side(i), boxes};
 }
 // Vị trí thiết bị lưu theo Zone và tường của Zone, nên dời Zone thì thiết bị đi theo. Đổi qua lại với số thứ tự đoạn tường ngoài.
@@ -114,4 +115,4 @@ const deckAt = (G, f, u, v) => { const b = blockOf3(G, f), g = b?.G ?? G, p = g.
 // Khối đứng ngay dưới điểm (x, y), khối chồng bên trên được ưu tiên.
 const blockAt = (G, x, y, e = .025) => G.B?.filter(b => { const q = zBox(b.z); return x > q.x - e && x < q.x + q.w + e && y > q.y - e && y < q.y + q.d + e; }).sort((a, b) => b.z0 - a.z0)[0];
 const wallName = (G, w) => G.name ? G.name(w) : WALLS[w], wallSide = (G, w) => G.side ? G.side(w) : w;
-if (typeof module !== 'undefined') module.exports = {ZF, zCol, zText, ROOFCOL, zFaces, zPitch, zSlope, zBox, zOut, zIn, zArea, zArrange, zPut, zRoofs, zShare, zGeom, wallOf, saveWall, nearW, faceOK, deckAt, blockAt, blkIn, blocksOf, wallName, wallSide};
+if (typeof module !== 'undefined') module.exports = {ZF, zTilt, zCol, zText, ROOFCOL, zFaces, zPitch, zSlope, zBox, zOut, zIn, zArea, zArrange, zPut, zRoofs, zShare, zGeom, wallOf, saveWall, nearW, faceOK, deckAt, blockAt, blkIn, blocksOf, wallName, wallSide};
