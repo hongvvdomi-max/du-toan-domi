@@ -14,7 +14,7 @@ Phần mềm nội bộ tính hệ điện mặt trời mái nhà: dự toán, h
    - **Mẫu khung**: áp mái thấp, một dốc, hai dốc, khung cao, tam giác nhôm, đối trọng. Bấm vào khung trên 3D rồi chọn Thay đổi. Hai dốc, tam giác nhôm và đối trọng dùng cho mái bằng. Giá theo mẫu là giá bán tạm, số cân nặng là số ước.
    - **Vách thiết bị**: vách trong nhà vuông góc với tường, hốc âm vào tường, hoặc lắp trên tường ngoài. Tủ, inverter, pin nằm trên vách và đi theo khi kéo vách sang tường khác, nhà khác. Tường ngoài được khoét để nhìn vào.
    - **Dây từ mái xuống**: ống ngoài tường hoặc hộp gen trong nhà, kéo được. Cáp DC và dây PE đi theo và đo mét theo đường này.
-   - **Góc Mặt cắt và Khu đất**: mặt cắt có thanh chỉnh góc mở, kéo chấm cam để dời và xoay. Khu đất có đường, vỉa hè, cổng, trụ điện và công tơ nằm phía đường.
+   - **Góc Mặt cắt và Khu đất**: mặt cắt có thanh chỉnh góc mở, kéo chấm cam để dời và xoay. Khu đất là góc mở đầu, có đường, vỉa hè, cổng, trụ điện và công tơ nằm phía đường.
    - **Thư viện trên mái**: máy nước nóng 120, 150, 200 lít, bồn inox đứng và ngang 1000, 1500, 2000 lít. Tấm pin tự né. Kích thước là số ước, sửa theo hàng thật.
    - **Nhiều nhà**: mỗi nhà một thẻ, mở thẻ nào sửa thẻ đó. Trong thẻ có mái (loại, kích thước, tầng), khung đỡ nếu là mái bằng, rồi tấm pin và chuỗi (hàng × cột), chia đều, lắp đầy mái. Các nhà đứng kề nhau hoặc nằm trên mái bằng của nhà khác, kéo trên bản đồ hoặc 3D để dời, cạnh tự hút vào nhau. Phụ kiện tính theo từng loại mái.
    - **Chuyển mái**: kéo tấm, chuỗi hoặc cả cụm thả sang mái khác, hoặc chọn ở ô Đang ở mái. Chuỗi đi trọn thì giữ nguyên, tấm lẻ ghép vào chuỗi còn thiếu ở mái mới. Mái đủ sức chứa mà cụm cũ nằm giữa thì tự dồn lại.

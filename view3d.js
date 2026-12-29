@@ -6,7 +6,7 @@ const TAGS = [
 ];
 
 // 'map' là bản vẽ trên ảnh vệ tinh, do ban-do.js dựng. Các góc còn lại do View3D dựng.
-const SCENES = [['map', 'Bản đồ'], ['all', 'Tổng thể'], ['plan', 'Mặt bằng mái'], ['cat', 'Mặt cắt'], ['xray', 'Đường dây'], ['inv', 'Cụm inverter'], ['main', 'Tủ Tổng'], ['dat', 'Khu đất']];
+const SCENES = [['map', 'Bản đồ'], ['dat', 'Khu đất'], ['plan', 'Mặt bằng mái'], ['cat', 'Mặt cắt'], ['xray', 'Đường dây'], ['inv', 'Cụm inverter'], ['main', 'Tủ Tổng']];
 const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s); });
 let libs3; const load3 = () => libs3 ??= loadScript('three.min.js').then(() => loadScript('OrbitControls.js'));
 
@@ -19,7 +19,7 @@ function View3D(stage, on) {
   stage.prepend(canvas); const labels = stage.querySelector('.v3-labels'), lead = stage.querySelector('.v3-lead path');
   const ctl = new T3.OrbitControls(cam, canvas); ctl.maxPolarAngle = Math.PI; ctl.minDistance = .3; ctl.maxDistance = 1500; ctl.mouseButtons.MIDDLE = T3.MOUSE.ROTATE; ctl.screenSpacePanning = true; ctl.addEventListener('change', () => draw());
   scene.add(new T3.HemisphereLight(0xffffff, 0xcfd0cc, .8)); const sun = new T3.DirectionalLight(0xfffaf2, .55); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .02; scene.add(sun, sun.target);
-  let R, V, G, D = [], T = [], root, parts = {}, picks = [], sel = null, xray = false, hide = new Set(), mark = null, color, current = 'all', labelMode = 1, shape = '', kind = 'all', cutC = null, spot0, anim = 0, mapOn = false;
+  let R, V, G, D = [], T = [], root, parts = {}, picks = [], sel = null, xray = false, hide = new Set(), mark = null, color, current = 'dat', labelMode = 1, shape = '', kind = 'dat', cutC = null, spot0, anim = 0, mapOn = false;
 
   // ----- Vật liệu -----
   const mats = {}, mat = (h, o = {}) => mats[h + JSON.stringify(o)] ??= new T3.MeshStandardMaterial({color: hex(h), roughness: .75, metalness: 0, ...o});
@@ -347,8 +347,9 @@ function View3D(stage, on) {
     if (id === 'inv') { const db = D[0]; return fit([...around3(q => q.id === 'db' || q.kind === 'inv' || q.kind === 'bess'), G.wall(db.w, db.u, Math.min(db.z + db.w3[1] + 1, G.top))], facing(db)); }
     if (id === 'main') { const m = D.find(q => q.id === 'main'), t = D.find(q => q.id === 'meter'); return fit(around3(q => ['main', 'prio', 'meter'].includes(q.id)), t.w === m.w ? facing(m) : [G.N[m.w][0] * 1.25 + G.N[t.w][0], G.N[m.w][1] * 1.25 + G.N[t.w][1], .35]); }
     if (id === 'cat') { const c = cutC ?? catOf(V, G, D), a = rad(c.a); return fit(shell(), [Math.cos(a), Math.sin(a), .42], 1.04); }
-    if (id === 'dat') { const d = datOf(V), B = datBox(G, d); return fit([[0, 0, 0], [G.L, G.W, G.top], B.at(B.a - 3, d.y + d.h + d.d), B.at(B.b + 3, d.y + d.h + d.d)], [B.n[0] + B.t[0] * .62, B.n[1] + B.t[1] * .62, .62], 1.02); }
-    const side = G.V?.k === 'vuong' ? [G.V.N[0] + G.V.n[0] * .72, G.V.N[1] + G.V.n[1] * .72] : [[.55, -1], [1, -.75], [.7, 1], [-1, -.6]][wallSide(G, D[0].w)]; const pole = T.find(t => t.pole)?.pole; return fit([...shell(), ...(pole ? [[...pole, 0]] : [])], [...side, id === 'xray' ? .42 : .62], 1.12);
+    const side = G.V?.k === 'vuong' ? [G.V.N[0] + G.V.n[0] * .72, G.V.N[1] + G.V.n[1] * .72] : [[.55, -1], [1, -.75], [.7, 1], [-1, -.6]][wallSide(G, D[0].w)];      // phía nhìn thấy cụm thiết bị
+    if (id === 'dat') { const d = datOf(V), B = datBox(G, d), h = side[0] * B.t[0] + side[1] * B.t[1] < 0 ? -.62 : .62, k = cam.aspect < 1 ? d.y + d.h * .5 : d.y + d.h + d.d * .55; return fit([[0, 0, 0], [G.L, G.W, G.top], B.at(B.a, k), B.at(B.b, k)], [B.n[0] + B.t[0] * h, B.n[1] + B.t[1] * h, .62], 1.02); }
+    const pole = T.find(t => t.pole)?.pole; return fit([...shell(), ...(pole ? [[...pole, 0]] : [])], [...side, id === 'xray' ? .42 : .62], 1.12);
   }
   function fly(to, now) {
     cancelAnimationFrame(anim); const a = cam.position.clone(), b = ctl.target.clone(), P = V3(...to.pos), Q = V3(...to.target), set = k => { cam.position.lerpVectors(a, P, k); ctl.target.lerpVectors(b, Q, k); const R0 = a.distanceTo(b), R1 = P.distanceTo(Q), d = cam.position.clone().sub(ctl.target); if (d.lengthSq() > 1e-6) cam.position.copy(ctl.target).add(d.setLength(R0 + (R1 - R0) * k)); ctl.update(); draw(); };
@@ -462,7 +463,7 @@ function View3D(stage, on) {
     ruler(v) { rule = v; dimA = dimC = null; canvas.style.cursor = v ? 'crosshair' : ''; draw(); }, dims: {list: () => dims.map(([a, b]) => ({d: a.distanceTo(b), ngang: Math.hypot(b.x - a.x, b.y - a.y), cao: Math.abs(b.z - a.z)})), draw, del(i) { i == null ? dims = [] : dims.splice(i, 1); if (i == null) dimA = dimC = null; draw(); }},
     // Bấm phải: vật dưới con trỏ, và bỏ lần kéo đang dở.
     under(e) { const h = hit(e); return h && {...h, rz: h.route && h.at && (h.route === 'dc' || h.route === 'pe') ? (roofLane(h)?.key ?? (l => l && !l.all ? l.z : null)(laneAt(h, sel?.rz))) : null, pv: h.pv && R.layout[h.pv[0]][h.pv[1]].id}; }, cancel() { down = drag = null; ctl.enabled = true; }, isCanvas: e => e.target === canvas,
-    go, zoom, setSel(q) { sel = q; outline(); draw(); }, ghost, resize, fit: () => fly(view(SCENES.some(s => s[0] === current) ? current : 'all')),
+    go, zoom, setSel(q) { sel = q; outline(); draw(); }, ghost, resize, fit: () => fly(view(SCENES.some(s => s[0] === current) ? current : kind)),
     restore(s) { current = s.id; kind = s.kind ?? 'all'; xray = s.xray; labelMode = s.labels === true ? 1 : +s.labels || 0; hide = new Set(s.hide); cables(); look(); fly(s.cam); },
     save: () => ({cam: {pos: cam.position.toArray().map(x => +x.toFixed(2)), target: ctl.target.toArray().map(x => +x.toFixed(2))}, xray, labels: labelMode, hide: [...hide], ...(kind === 'cat' || kind === 'dat' ? {kind} : {})}),
     cat(c) { V.cat = c; kind === 'cat' && (setCut(), draw()); }, get cut() { return cutC; },
