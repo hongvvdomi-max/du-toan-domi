@@ -11,13 +11,16 @@ Phần mềm nội bộ tính hệ điện mặt trời mái nhà: dự toán, h
    - Bản đồ: bản web tự nhúng ảnh vệ tinh theo link Google Maps hoặc địa chỉ công trình, nút hình ngôi nhà đưa về giữa. Hoặc dán ảnh chụp vệ tinh, chỉnh tỷ lệ bằng một đoạn đã biết chiều dài, **Vẽ Mái** (mái đang có hiện sẵn, kéo mép hoặc góc để đổi kích thước, kéo trong mái để dời, hoặc chấm lại 3 điểm), nhà bên. Vật cản khai ở bước Mái. Tấm pin tự né vật cản.
    - **Chia tấm theo mái**: nhà có từ hai mặt mái thì mỗi mặt một dòng, sửa thẳng số tấm và số chuỗi. Chia đều giữ nguyên tổng số tấm, chia lại cho các mặt đang có pin. Chỉ mặt nào đổi số tấm mới xếp lại.
    - **Khung thép, mái bằng**: khai độ dốc khung và chỗ thấp nhất cách sàn. Trên mái bằng, tấm xếp thành từng dãy có khung riêng, mỗi dãy a hàng × b tấm. Bấm nút Dãy để chọn và dời cả dãy, hoặc chọn một cụm a × b rồi dời riêng, khung, rail, dây và khối lượng thép đi theo. Mái bằng ghi 0 độ là đặt sát mái, không có khung.
-   - **Nhà kết hợp**: nhà có nhiều loại mái thì khai từng Zone, mỗi Zone là một khối chữ nhật có một mái (tôn, ngói, bằng, khung thép). Zone đứng kề nhau hoặc chồng lên mái bằng của Zone khác, kéo trên bản đồ hoặc 3D để dời, cạnh tự hút vào nhau. Dây của mọi Zone về một khu inverter, phụ kiện tính theo từng loại mái.
+   - **Nhiều nhà**: mỗi nhà một thẻ, mở thẻ nào sửa thẻ đó. Trong thẻ có mái (loại, kích thước, tầng), khung đỡ nếu là mái bằng, rồi tấm pin và chuỗi (hàng × cột), chia đều, lắp đầy mái. Các nhà đứng kề nhau hoặc nằm trên mái bằng của nhà khác, kéo trên bản đồ hoặc 3D để dời, cạnh tự hút vào nhau. Phụ kiện tính theo từng loại mái.
+   - **Chuyển mái**: kéo tấm, chuỗi hoặc cả cụm thả sang mái khác, hoặc chọn ở ô Đang ở mái. Chuỗi đi trọn thì giữ nguyên, tấm lẻ ghép vào chuỗi còn thiếu ở mái mới. Mái đủ sức chứa mà cụm cũ nằm giữa thì tự dồn lại.
+   - **Dây các nhà**: DC và tiếp địa tự chọn đường ngắn, đi chung một cao độ dưới diềm mái về cùng chỗ xuống tủ DB. Bấm vào dây của một nhà rồi kéo thì chỉ dây nhà đó chạy, tới gần dây nhà khác thì tự nhập chung.
+   - **Chuột phải** (điện thoại là nhấn giữ) mở menu các việc với thứ đang trỏ: tấm, thiết bị, dây, nhà, vật cản hoặc nền trống.
    - Đi dây: bảng tính chọn dây và bảo vệ theo bộ IEC 60364, tương ứng TCVN 7447.
    - Hệ thống luôn tự bố trí trước. Kéo hoặc sửa chỗ nào thì mặt bằng được giữ lại, bấm **Về tự bố trí** để bỏ phần chỉnh tay.
-   - Chọn trực tiếp trên bản đồ hoặc 3D theo Tấm, Chuỗi, Cụm (mọi tấm trên một mặt mái), Nhóm. Ctrl và bấm để chọn thêm, Shift và kéo để quét chọn. Delete xóa, R xoay 90°, Ctrl + D sao chép, Ctrl + Z hoàn tác, Ctrl + Y làm lại, phím mũi tên dời 10 cm.
+   - Chọn trực tiếp trên bản đồ hoặc 3D theo Tấm, Dãy, Chuỗi, Mái, Nhà, Nhóm. Ctrl và bấm để chọn thêm, Shift và kéo để quét chọn. Delete xóa, R xoay 90°, Ctrl + D sao chép, Ctrl + Z hoàn tác, Ctrl + Y làm lại, phím mũi tên dời 10 cm.
    - Bấm chọn món nào thì món đó sáng viền cam, kéo để dời: tấm pin, thiết bị, tủ, máng, mọi dây, rail, vật cản, công tơ, trụ điện. Dây DC kéo trên mái thì chỉ đoạn trên mái chạy, kéo trên tường thì chỉ đoạn trên tường chạy. Dây luôn dính hai đầu vào thiết bị, trụ điện đi theo công tơ và luôn đứng ngoài nhà.
    - Nút **Đo**: bấm hai điểm để đo, số đo bằng mm, đổi sang m được. Con trỏ bắt dính vào góc mái, góc tấm pin, góc tủ.
-   - Bố trí tự động theo số tấm, công suất hoặc tối đa mái, xem trước rồi mới áp dụng. Nhóm chứa chuỗi, tấm lẻ và inverter.
+   - Bố trí tự động theo số tấm, công suất hoặc tối đa mặt bằng, chọn nhà cần lắp, xem trước rồi mới xác nhận. Nhóm chứa chuỗi, tấm lẻ và inverter.
    - Tab Đối tượng liệt kê mọi đối tượng có ID và cho biết từng dòng khối lượng lấy từ đâu.
 4. **Xuất file**: bản vẽ PDF, Excel gửi khách, Excel nội bộ có hệ số và danh mục đối tượng, PDF gộp cho Domi Note, model SketchUp (file Ruby), skill dựng model cho AI.
 
@@ -39,7 +42,7 @@ Mọi thay đổi tự lưu vào danh sách trong trình duyệt. Bản nội b�
 |---|---|
 | `index.html`, `app.css`, `app.js` | Giao diện bốn tab, bảng đơn giá, lưu công trình |
 | `calc.js` | Thiết bị, sản lượng, tiền điện, vật tư, chia chuỗi, né vật cản |
-| `nha.js` | Nhà kết hợp: xếp chỗ các Zone, mặt mái, chia tấm, hình khối |
+| `nha.js` | Nhiều nhà: xếp chỗ các nhà, mặt mái, chia tấm, hình khối |
 | `dien.js` | Chọn dây, CB, PE, ống luồn, bảng tính điện |
 | `model.js` | Hình học nhà, khung thép, vị trí thiết bị, đường dây |
 | `doi-tuong.js` | Đối tượng có ID, nhóm tấm pin, chuỗi, bố trí tự động, nguồn khối lượng |
